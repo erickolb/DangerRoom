@@ -32,7 +32,9 @@ function lines(ctx,text,width){
 }
 export async function renderJournal(month,items,style,art){
   const canvas=document.createElement('canvas');canvas.width=1200;
-  const ctx=canvas.getContext('2d');ctx.font='28px system-ui';
+  // Export is a one-shot raster operation. Prefer a CPU-backed surface so PNG
+  // encoding does not depend on a busy WebKit/Metal GPU process.
+  const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.font='28px system-ui';
   const titles=items.map(entry=>lines(ctx,comicTitleText(entry.issue,{year:true}),850));
   const heights=titles.map(title=>Math.max(128,title.length*36+32));
   canvas.height=style==='journal'?180+heights.reduce((a,b)=>a+b,0):style==='paginated'?1200:180+Math.ceil(items.length/4)*420;
