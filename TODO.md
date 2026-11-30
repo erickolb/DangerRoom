@@ -1,5 +1,6 @@
 # TODO
 
+- [ ] Reading journal post to social media.
 - [ ] Add optional integration with Metron’s inventory.
 - [ ] Add optional integration with Metron’s reviews.
 - [ ] Add optional integration with Metron’s reading journal.
