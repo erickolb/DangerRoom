@@ -1,5 +1,12 @@
 # Changelog
 
+## DangerRoom 1.2.4 / Android Hardlight 1.3.2 / iOS Hardlight 1.3.1 · 2026-11-30
+
+- Add **Share** beside past Reading Log months with entries. Export a branded, unpaginated Journal image, Mosaic (Single), or Mosaic (Paginated) with fixed 1,200 × 1,200 pixel pages. Preserve reading order, repeated readings, and cover proportions; mosaic covers have no captions.
+- Show **Suggested Alt Text** with Copy. Paginated text includes Image X of Y and only the displayed image's readings. Journal and single mosaic text cover the whole month.
+- Add native saving and system sharing on Android 1.3.2 (code 26) and iOS 1.3.1 (build 5). Share images, the monthly message, and alt text as accompanying text. Receiving apps control acceptance and alt fields; copy per-image text if needed. No social account integration.
+- See the [sharing guide](docs/reading-journal-sharing.md) for saving and export limits. The new UI requires server 1.2.4; client startup minimum stays 1.2.0. Existing clients remain compatible. No migration or special update steps; follow the [container update guide](docs/updating.md).
+
 ## DangerRoom 1.2.3 · 2026-11-24
 
 - Restore the slideshow’s playing or paused state alongside the selected cover. Playing slideshows resume timed rotation after restart; paused slideshows stay paused.

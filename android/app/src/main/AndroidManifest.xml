@@ -1,6 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <application android:label="Danger Room" android:theme="@style/AppTheme" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:allowBackup="false" android:usesCleartextTraffic="false" android:supportsRtl="true">
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.journal" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/journal_paths" />
+        </provider>
         <activity android:name=".ImageSearchActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" />
         <activity android:name=".MainActivity" android:theme="@style/SplashTheme" android:exported="true" android:configChanges="orientation|screenSize|keyboard|keyboardHidden|navigation">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>

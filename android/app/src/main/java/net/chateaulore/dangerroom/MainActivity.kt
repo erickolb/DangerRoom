@@ -27,6 +27,30 @@ class MainActivity : ComponentActivity() {
     private var hostnameDraft: EditText? = null
     private var deviceDraft: EditText? = null
     private var imageSearchOpen = false
+    private var journalSave: Triple<JournalExport, WebView, String>? = null
+    private val saveJournalDocument = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { result ->
+        val pending = journalSave; journalSave = null
+        if (pending != null) {
+            val (export, owner, id) = pending
+            val uri = result.data?.data
+            if (result.resultCode != RESULT_OK || uri == null) journalReply(owner, id, JSONObject().put("cancelled", true))
+            else worker.execute {
+                val response = try {
+                    requireNotNull(contentResolver.openOutputStream(uri)).use { output ->
+                        if (export.files.size == 1) export.files[0].file.inputStream().use { it.copyTo(output) }
+                        else java.util.zip.ZipOutputStream(output).use { zip -> export.files.forEach { file ->
+                            zip.putNextEntry(java.util.zip.ZipEntry(file.name)); file.file.inputStream().use { it.copyTo(zip) }; zip.closeEntry()
+                        } }
+                    }
+                    JSONObject().put("saved", true)
+                } catch (error: Exception) { JSONObject().put("error", error.message ?: "Could not save journal.") }
+                journalReply(owner, id, response)
+            }
+        }
+    }
+    private fun journalReply(owner: WebView, id: String, response: JSONObject) {
+        runOnUiThread { if (web === owner) owner.evaluateJavascript("window.dangerroomResponses?.[${JSONObject.quote(id)}]?.($response)", null) }
+    }
     private fun recoveryScope(c: Connection): String {
         val input = "${c.url}\n${c.device}\n${c.token}\n${recoveryPrefs.getLong("epoch", 0)}"
         return java.security.MessageDigest.getInstance("SHA-256").digest(input.toByteArray()).joinToString("") { "%02x".format(it) }
@@ -187,7 +211,7 @@ class MainActivity : ComponentActivity() {
                     val response = if (cached != null) Response(200, cached, when (filename.substringAfterLast('.')) { "jpg" -> "image/jpeg"; "png" -> "image/png"; "gif" -> "image/gif"; else -> "image/webp" })
                         else Api(c).request(address.encodedPath + (address.encodedQuery?.let { "?$it" } ?: ""))
                     if (cached == null && response.status == 200 && response.type.startsWith("image/") && path.startsWith("/covers/")) coverCache.put(filename, response.bytes)
-                    val headers = mapOf("Cache-Control" to "no-store", "Content-Security-Policy" to "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://static.metron.cloud https://metron.cloud; connect-src 'self'; base-uri 'none'; frame-src 'none'; object-src 'none'; form-action 'self'")
+                    val headers = mapOf("Cache-Control" to "no-store", "Content-Security-Policy" to "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: https://static.metron.cloud https://metron.cloud; connect-src 'self'; base-uri 'none'; frame-src 'none'; object-src 'none'; form-action 'self'")
                     WebResourceResponse(response.type.substringBefore(';'), "utf-8", response.status, if (response.status in 200..299) "OK" else "Request failed", headers, response.bytes.inputStream())
                 } catch (_: Exception) { WebResourceResponse("text/plain", "utf-8", 503, "Unavailable", mapOf("Cache-Control" to "no-store"), "Could not reach DangerRoom. Check your connection; use Back to return to the menu.".byteInputStream()) }
             }
@@ -201,6 +225,32 @@ class MainActivity : ComponentActivity() {
     }
     private fun sameOrigin(address: String, origin: String): Boolean = runCatching { val a = URI(address); val b = URI(origin); a.scheme == b.scheme && a.host == b.host && a.port == b.port && a.userInfo == null }.getOrDefault(false)
     private inner class Bridge(private val c: Connection, private val owner: WebView, private val coverCache: CoverCache) {
+        @JavascriptInterface fun exportJournal(payload: String, id: String) {
+            if (!id.matches(Regex("[a-f0-9-]{36}"))) return
+            worker.execute {
+                try {
+                    val export = JournalExport.parse(this@MainActivity, payload)
+                    if (export.save && android.os.Build.VERSION.SDK_INT >= 29) {
+                        export.saveDownloads(this@MainActivity); journalReply(owner, id, JSONObject().put("saved", true))
+                    } else runOnUiThread {
+                        if (web === owner) try {
+                            if (export.save) {
+                                check(journalSave == null) { "Another save is already open." }
+                                journalSave = Triple(export, owner, id)
+                                val multiple = export.files.size > 1
+                                saveJournalDocument.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                                    addCategory(Intent.CATEGORY_OPENABLE); type = if (multiple) "application/zip" else "image/png"
+                                    putExtra(Intent.EXTRA_TITLE, if (multiple) "comics-reading-journal.zip" else export.files[0].name)
+                                })
+                            } else {
+                                checkpoint(); startActivity(Intent.createChooser(export.share(this@MainActivity), "Share Comics Reading Journal"))
+                                journalReply(owner, id, JSONObject().put("shared", true))
+                            }
+                        } catch (error: Exception) { journalSave = null; journalReply(owner, id, JSONObject().put("error", error.message)) }
+                    }
+                } catch (error: Exception) { journalReply(owner, id, JSONObject().put("error", error.message ?: "Could not export journal.")) }
+            }
+        }
         @JavascriptInterface fun recoveryScope(): String = this@MainActivity.recoveryScope(c)
         @JavascriptInterface fun supportsSubscriptions(): Boolean = true
         @JavascriptInterface fun imageCoverSearch() { runOnUiThread { if(web===owner) { imageSearchOpen=true;checkpoint();coverSearch.launch(Intent(this@MainActivity,ImageSearchActivity::class.java)) } } }

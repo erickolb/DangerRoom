@@ -13,6 +13,7 @@ import { Devices } from './devices.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const staticFiles = new Map([
+  ['/journal-share.js', ['journal-share.js','text/javascript; charset=utf-8']],
   ['/cover-art.js', ['cover-art.js','text/javascript; charset=utf-8']],
   ['/cover-unavailable.png', ['cover-unavailable.png','image/png']],
   ['/cover-loading.gif', ['cover-loading.gif','image/gif']],
@@ -69,7 +70,7 @@ export function createApp(options = {}) {
     const send = (status, value) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(value)); };
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
-    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://static.metron.cloud https://metron.cloud; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: https://static.metron.cloud https://metron.cloud; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
     try {
       const host = new URL(`http://${req.headers.host || 'invalid'}`);
       if (!hosts.has(host.hostname)) throw new AppError(403, 'This host is not allowed.');

@@ -1,13 +1,13 @@
-# Hardlight 1.3.1 for Android
+# Hardlight 1.3.2 for Android
 
-Version code **25** · Android 9+ · app ID `net.chateaulore.hardlight`.
+Version code **26** · Android 9+ · app ID `net.chateaulore.hardlight`.
 
-Fix Bluetooth barcode-scanner connections and disconnections restarting Hardlight through the splash screen (issue #1). Both native activities now handle keyboard and navigation configuration changes without recreation.
+Share past Reading Journal months as an unpaginated Journal, Mosaic (Single), or fixed-size Mosaic (Paginated). Covers retain their proportions and journal order. Suggested Alt Text lists readings; paginated text identifies Image X of Y and includes only that image’s comics.
 
-With **DangerRoom server 1.2.1**, recover your active screen, searches and filters, completed UPC, selected cover, reading drafts, and scroll position after reload or process recreation. The slideshow returns to its selected eligible cover paused. Recovery fetches current server data and never replays submitted changes or partial scanner input. Android also preserves nonsecret connection-settings drafts and image-search distance; interrupted captures can be restarted safely.
+**Share** opens the system share sheet with images, “My Comics Reading Journal from Danger Room for MONTH YEAR,” and alt text as accompanying text. Receiving apps control acceptance and image-description fields; Copy lets you paste each image’s alt text there. Save to Downloads/DangerRoom on Android 10+; Android 9 uses a save picker (ZIP for multiple images).
 
-The Android minimum server remains **1.2.0**; update to **1.2.1** for full shared recovery using the [general container update guide](https://github.com/erickolb/DangerRoom/blob/main/docs/updating.md). Existing **iOS 1.3.0 build 4** receives the shared web improvements through that server update; no iOS release accompanies this patch.
+Update DangerRoom to **1.2.4** for the new UI using the [container update guide](https://github.com/erickolb/DangerRoom/blob/main/docs/updating.md). Startup minimum stays **1.2.0**; no database migration. Android 1.3.2 code 26 and iOS 1.3.1 build 5 provide journal sharing at parity.
 
-Install this signed APK over the existing app to retain credentials and caches. Code 25 upgrades stable code 24 and all previous beta codes. Obtainium prereleases are not required.
+Install the signed APK over the existing app to retain settings. Code 26 upgrades all previous stable/beta codes. Artifacts: `DangerRoom.apk`, `SHA256SUMS.txt`, `SIGNING-CERTIFICATE.txt`.
 
-Artifacts: `DangerRoom.apk`, `SHA256SUMS.txt`, and `SIGNING-CERTIFICATE.txt`. See [recovery behavior and acceptance checks](https://github.com/erickolb/DangerRoom/blob/main/docs/state-recovery.md). Automated browser validation uses a mocked native bridge; physical scanner and iOS lifecycle acceptance remain device checks.
+See the [sharing guide](https://github.com/erickolb/DangerRoom/blob/main/docs/reading-journal-sharing.md). Individual social app acceptance and physical-device installation remain device checks.

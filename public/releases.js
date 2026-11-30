@@ -1,5 +1,8 @@
 // Newest first; source for the app version and visible changelog.
 export const releases = [{
+  version: '1.2.4', date: '2026-11-30', title: 'Share your monthly reading journal',
+  changes: ['Share past reading months as an unpaginated journal, single cover mosaic, or fixed-size paginated mosaics. Preserve reading order and cover proportions.', 'Copy text-only journal alt text; paginated text identifies the image and includes only its readings.', 'Android Hardlight 1.3.2 (code 26) and iOS Hardlight 1.3.1 (build 5) add native saving/sharing with the monthly message and accompanying alt text. No migration; update the server for the new UI.'],
+}, {
   version: '1.2.3', date: '2026-11-24', title: 'Restore slideshow playback',
   changes: ['Restore slideshow play/pause state alongside the selected cover after restart. Preserve the user’s playback choice when backgrounding temporarily suspends playback.', 'Server-only incremental fix; Android Hardlight remains 1.3.1 and iOS remains 1.3.0. Older recovery snapshots without playback state retain their paused behavior. No migration required.'],
 }, {

@@ -71,6 +71,22 @@ final class HardlightTests: XCTestCase {
         XCTAssertEqual(result?["status"] as? Int, 200)
         let capable = try await controller.web.evaluateJavaScript("window.DangerRoomAndroid.supportsSubscriptions()") as? Bool
         XCTAssertEqual(capable,true)
+        let journalCapable = try await controller.web.evaluateJavaScript("typeof window.DangerRoomAndroid.exportJournal === 'function'") as? Bool
+        XCTAssertEqual(journalCapable,true)
+        let journalImage = try await controller.web.callAsyncJavaScript("""
+        const {renderJournal,journalPages,journalAlt}=await import('/journal-share.js');
+        const mask=new Image();mask.src='/mask.png';await mask.decode();
+        const items=Array.from({length:10},(_,i)=>({read_date:'2026-10-01',issue:{series:{name:'Journal Test'},number:String(i+1)}}));
+        const pages=journalPages(items,'paginated');
+        const art=new Map([['/mask.png',mask]]);
+        const output=await renderJournal('2026-10',pages[1],'paginated',art);
+        const image=new Image(),url=URL.createObjectURL(output.blob);image.src=url;await image.decode();URL.revokeObjectURL(url);
+        return {width:image.naturalWidth,height:image.naturalHeight,alt:journalAlt('2026-10',pages[1],1,pages.length)};
+        """, arguments: [:], in: nil, contentWorld: .page) as? [String: Any]
+        XCTAssertEqual(journalImage?["width"] as? Int,1200)
+        XCTAssertEqual(journalImage?["height"] as? Int,1200)
+        XCTAssertTrue((journalImage?["alt"] as? String ?? "").contains("Image 2 of 2"))
+        XCTAssertFalse((journalImage?["alt"] as? String ?? "").contains("#1."))
         let subscription = try await controller.web.callAsyncJavaScript("return await new Promise(resolve=>{let id=crypto.randomUUID();window.dangerroomResponses[id]=resolve;window.DangerRoomAndroid.request('/api/subscriptions/44','PUT',JSON.stringify({subscribed:true}),id)})", arguments: [:], in: nil, contentWorld: .page) as? [String: Any]
         XCTAssertEqual(subscription?["status"] as? Int,200)
         let subscriptionData = subscription?["data"] as? [String: Any]

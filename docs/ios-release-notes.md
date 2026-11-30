@@ -1,17 +1,13 @@
-# Hardlight 1.3.0 for iOS
+# Hardlight 1.3.1 for iOS
 
-Build **4** · iOS 17+ · app ID `net.chateaulore.hardlight`.
+Build **5** · iOS 17+ · app ID `net.chateaulore.hardlight`.
 
-Follow a whole series with **Subscriptions**, independently of collection, reading status, and Want List entries. The books button toggles subscription immediately without a modal and lights up on every displayed comic in the same series.
+Share past Reading Journal months as an unpaginated Journal, Mosaic (Single), or fixed-size Mosaic (Paginated). Covers retain their proportions and journal order. Suggested Alt Text lists readings; paginated text identifies Image X of Y and includes only that image’s comics.
 
-Browse **List**, **Missing**, **This Week**, and **Upcoming** using the approved compact icon-and-text buttons, equally spaced across one row. Date views use store release dates and Sunday–Saturday weeks. Release cards prefer the first wanted variant; list thumbnails use the next release or latest past issue with wanted/collected variant preferences. Cached pages appear progressively and remain usable if Metron's quota stops further loading.
+**Share** opens the system share sheet with images, “My Comics Reading Journal from Danger Room for MONTH YEAR,” and alt text as accompanying text. Receiving apps control acceptance and image-description fields; Copy lets you paste each image’s alt text there. Save opens the system export sheet; choose Save to Files. iPad sharing is anchored to the current screen.
 
-Includes the server's improved Want List dates, narrow comic action rows, compact active search headings, and slideshow-hide controls only on owned covers. The supplied books icon is credited to [Study icons created by riajulislam - Flaticon](https://www.flaticon.com/free-icons/study).
+Update DangerRoom to **1.2.4** for the new UI using the [container update guide](https://github.com/erickolb/DangerRoom/blob/main/docs/updating.md). Startup minimum stays **1.2.0**; no database migration. Android 1.3.2 code 26 and iOS 1.3.1 build 5 provide journal sharing at parity.
 
-**Requires DangerRoom server 1.2.0** for subscription endpoints. Update older instances using the [general server update guide](https://github.com/erickolb/DangerRoom/blob/main/docs/updating.md). Initial checks stay behind the branded loading screen; outdated instances show the required versions and Retry/settings. Both stable clients provide subscriptions at feature parity.
+Install the ad-hoc signed, verified IPA through LiveContainer + SideStore, which re-signs it for your device. Update over the existing app to retain settings. Artifacts: `DangerRoom.ipa`, `DangerRoom.ipa.sha256`.
 
-Install the ad-hoc signed IPA through LiveContainer + SideStore, which re-signs it for your device. Keep the same app identity to retain settings. Artifacts: `DangerRoom.ipa` and `DangerRoom.ipa.sha256`.
-
-Existing image cover search remains available: [walkthrough](https://erickolb.github.io/DangerRoom/hardlight/cover-image-search/). Photographs stay on device; only the perceptual hash is sent for matching. Stable downloads remain the default; the website's quiet Obtainium beta footer remains available for future testing.
-
-Validation covers Android unit tests/lint/build, iOS simulator menu and authenticated subscription transport tests, server and companion browser checks, and artifact signatures/checksums. Physical-device iOS installation acceptance is not claimed by automated tests.
+See the [sharing guide](https://github.com/erickolb/DangerRoom/blob/main/docs/reading-journal-sharing.md). Individual social app acceptance and physical-device installation remain device checks.

@@ -203,6 +203,7 @@ final class WebController: UIViewController, WKURLSchemeHandler, WKScriptMessage
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.scheme == "hardlight", message.frameInfo.request.url?.host == "app", let body = message.body as? [String: Any], let action = body["action"] as? String else { return }
         switch action {
+        case "exportJournal": exportJournal(body)
         case "settings": settings()
         case "imageCoverSearch": imageCoverSearch()
         case "keepAwake": UIApplication.shared.isIdleTimerDisabled = body["enabled"] as? Bool ?? false
@@ -218,6 +219,49 @@ final class WebController: UIViewController, WKURLSchemeHandler, WKScriptMessage
                 } catch { reply(id, ["status": 503, "data": ["error": error.localizedDescription]]) }
             }
         default: break
+        }
+    }
+    func exportJournal(_ body: [String: Any]) {
+        guard let id = body["id"] as? String, UUID(uuidString: id) != nil else { return }
+        var directory: URL?
+        do {
+            guard presentedViewController == nil,
+                  let payload = body["payload"] as? String, payload.utf8.count <= 90 * 1024 * 1024,
+                  let data = payload.data(using: .utf8),
+                  let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let files = object["files"] as? [[String: String]], (1...100).contains(files.count),
+                  let message = object["message"] as? String else { throw ClientError(message: "Unable to open journal export.") }
+            let saving = object["save"] as? Bool ?? false
+            let parent = FileManager.default.temporaryDirectory.appendingPathComponent("JournalExports", isDirectory: true)
+            try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+            for old in (try? FileManager.default.contentsOfDirectory(at: parent, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
+                if let modified = try? old.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, modified < Date().addingTimeInterval(-86400) { try? FileManager.default.removeItem(at: old) }
+            }
+            let folder = parent.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            directory = folder
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            var urls: [URL] = []; var alts: [String] = []
+            for file in files {
+                guard let name = file["name"], name.range(of: "^comics-reading-journal-[0-9]{4}-[0-9]{2}(-[0-9]+)?\\.png$", options: .regularExpression) != nil,
+                      let encoded = file["data"], let image = Data(base64Encoded: encoded),
+                      image.starts(with: [137,80,78,71,13,10,26,10]), let alt = file["alt"] else { throw ClientError(message: "Invalid journal image.") }
+                let url = folder.appendingPathComponent(name); try image.write(to: url, options: .atomic)
+                urls.append(url); alts.append(alt)
+            }
+            var items: [Any] = urls
+            if !saving { items.insert(message + "\n\n" + alts.joined(separator: "\n\n"), at: 0) }
+            let sheet = UIActivityViewController(activityItems: items, applicationActivities: nil)
+            sheet.popoverPresentationController?.sourceView = web
+            sheet.popoverPresentationController?.sourceRect = CGRect(x: web.bounds.midX, y: web.bounds.midY, width: 1, height: 1)
+            sheet.completionWithItemsHandler = { [weak self] _, completed, _, error in
+                try? FileManager.default.removeItem(at: folder)
+                if let error { self?.reply(id, ["error": error.localizedDescription]) }
+                else { self?.reply(id, ["completed": completed]) }
+            }
+            present(sheet, animated: true)
+        } catch {
+            if let directory { try? FileManager.default.removeItem(at: directory) }
+            reply(id, ["error": error.localizedDescription])
         }
     }
     func reply(_ id: String?, _ result: [String: Any]) {
@@ -237,6 +281,7 @@ final class WebController: UIViewController, WKURLSchemeHandler, WKScriptMessage
     if(!crypto.randomUUID)crypto.randomUUID=()=>"10000000-1000-4000-8000-100000000000".replace(/[018]/g,c=>(c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>c/4).toString(16));
     window.DangerRoomIOS=true;
     window.DangerRoomAndroid={supportsSubscriptions:()=>true,imageCoverSearch:()=>send('imageCoverSearch'),settings:()=>send('settings'),keepAwake:enabled=>send('keepAwake',{enabled}),fullscreen:enabled=>send('fullscreen',{enabled}),
+    exportJournal:(payload,id)=>send('exportJournal',{payload,id}),
     request:(path,method,body,id)=>send('request',{path,method,body,id}),
     configureCoverCache:(files,limited,megabytes)=>send('configureCoverCache',{files,limited,megabytes}),
     flushCoverCache:()=>new Promise(resolve=>{const id=crypto.randomUUID();window.dangerroomResponses??={};window.dangerroomResponses[id]=r=>{delete window.dangerroomResponses[id];resolve(r.cleared)};send('flushCoverCache',{id})})};})();

@@ -47,6 +47,9 @@ test('retired capture routes and assets return 404 and the mobile menu includes 
     assert.doesNotMatch(mobile,/camera|scanOcrEnabled|scanSettings/);
     for(const label of ['Want List','My Collection','Search Metron','UPC Mode','Cover Slideshow','Reading Log'])assert.ok(mobile.includes(label));
     const manifest=await readFile(new URL('../android/app/src/main/AndroidManifest.xml',import.meta.url),'utf8');
-    assert.doesNotMatch(manifest,/camera|IMAGE_CAPTURE|FileProvider|photos/);
+    assert.doesNotMatch(manifest,/camera|IMAGE_CAPTURE|photos/);
+    // Journal export shares generated images through a narrowly scoped provider;
+    // it does not restore the retired camera capture implementation.
+    assert.match(manifest,/android:authorities="\$\{applicationId\}\.journal"/);
   }finally{if(instance)await new Promise(resolve=>instance.server.close(resolve));await rm(dir,{recursive:true,force:true});}
 });
