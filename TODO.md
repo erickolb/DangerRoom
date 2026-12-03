@@ -1,5 +1,6 @@
 # TODO
 
+- [ ] Persist sort type setting on My Collection page.
 - [x] Reading journal post to social media — monthly image exports, per-image alt text, and native sharing; see [sharing guide](docs/reading-journal-sharing.md).
 - [ ] Add optional integration with Metron’s inventory.
 - [ ] Add optional integration with Metron’s reviews.
