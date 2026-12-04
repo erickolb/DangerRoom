@@ -1,5 +1,10 @@
 # Changelog
 
+## DangerRoom 1.2.5 · 2026-12-04
+
+- Remember My Collection's sort choice on each browser/device across navigation and restarts. Share the preference with Read and Rated Comics and Unread Comics. Explicit sort links take precedence; new browsers default to Alphabetical (Series).
+- Server-only incremental update; Android Hardlight remains 1.3.2 and iOS remains 1.3.1. Existing clients receive the shared UI update. No migration or special update steps; follow the [container update guide](docs/updating.md).
+
 ## DangerRoom 1.2.4 / Android Hardlight 1.3.2 / iOS Hardlight 1.3.1 · 2026-11-30
 
 - Add **Share** beside past Reading Log months with entries. Export a branded, unpaginated Journal image, Mosaic (Single), or Mosaic (Paginated) with fixed 1,200 × 1,200 pixel pages. Preserve reading order, repeated readings, and cover proportions; mosaic covers have no captions.

@@ -353,7 +353,12 @@ async function choose(id,savedIssue=null,selectedKey=null,{upc=null,action=null}
   }catch(error){if(token===dialogGeneration && dialog.open){dialog.innerHTML=`<h2 id="dialog-title">Couldn’t open comic</h2><p class="form-error">${esc(error.message)}</p><button class="quiet" id="close-dialog">Close</button>`;$('#close-dialog').onclick=closeDialog;}}
 }
 async function collection(params,ticket){
-  const view=collectionView,query=params.get('q')||'',sort=params.get('sort')==='recent'?'recent':'alphabetical';
+  let savedSort;
+  try { savedSort=localStorage.getItem('dangerroom-collection-sort'); } catch { /* Storage can be disabled. */ }
+  const requestedSort=params.get('sort');
+  const sort=['alphabetical','recent'].includes(requestedSort)?requestedSort:savedSort==='recent'?'recent':'alphabetical';
+  const view=collectionView,query=params.get('q')||'';
+  try { localStorage.setItem('dangerroom-collection-sort',sort); } catch { /* Sorting still works without stored preferences. */ }
   const collectionLink=view=>`#/collection?${new URLSearchParams({view,sort,...(query?{q:query}:{})})}`;
 
   app.innerHTML=`<div class="section-heading"><div><p class="eyebrow">Your personal archive</p><h2>My Collection</h2></div></div><nav class="tabs" aria-label="Collection view"><a href="${collectionLink('owned')}" ${view==='owned'?'aria-current="page"':''}><img class="icon light-icon" src="/boxes.png" alt="">My Collection</a><a href="${collectionLink('read')}" ${view==='read'?'aria-current="page"':''}><img class="icon light-icon" src="/star.png" alt="">Read and Rated Comics</a><a href="${collectionLink('unread')}" ${view==='unread'?'aria-current="page"':''}><img class="icon light-icon" src="/unread.png" alt="">Unread Comics</a></nav><form id="collection-search" class="search-main collection-search"><label><span class="visually-hidden">Find in ${view==='read'?'read comics':'owned comics'}</span><input type="search" name="q" placeholder="Find a comic in your collection…" value="${esc(query)}" maxlength="160"></label><button class="quiet">Find</button></form><label class="collection-sort">Sort By<select id="collection-sort"><option value="alphabetical" ${sort==='alphabetical'?'selected':''}>Alphabetical (Series)</option><option value="recent" ${sort==='recent'?'selected':''}>Recently Added</option></select></label><div id="collection-results"><p class="loading" role="status">Opening your collection…</p></div>`;

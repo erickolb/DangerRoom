@@ -1,5 +1,8 @@
 // Newest first; source for the app version and visible changelog.
 export const releases = [{
+  version: '1.2.5', date: '2026-12-04', title: 'Remember collection sorting',
+  changes: ['Remember the My Collection sort choice on each browser/device across navigation and restarts, including Read and Rated Comics and Unread Comics.', 'Server-only incremental update; Android Hardlight remains 1.3.2 and iOS remains 1.3.1. No migration or special update steps.'],
+}, {
   version: '1.2.4', date: '2026-11-30', title: 'Share your monthly reading journal',
   changes: ['Share past reading months as an unpaginated journal, single cover mosaic, or fixed-size paginated mosaics. Preserve reading order and cover proportions.', 'Copy text-only journal alt text; paginated text identifies the image and includes only its readings.', 'Android Hardlight 1.3.2 (code 26) and iOS Hardlight 1.3.1 (build 5) add native saving/sharing with the monthly message and accompanying alt text. No migration; update the server for the new UI.'],
 }, {
