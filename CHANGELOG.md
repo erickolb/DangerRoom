@@ -1,5 +1,10 @@
 # Changelog
 
+## DangerRoom 1.3.2 · 2026-12-05
+
+- Keep inventory synchronization checkboxes beside their comic information in both directional lists. Long titles wrap beside the checkbox.
+- Server/web-only cosmetic fix; Android Hardlight remains 1.3.2 and iOS remains 1.3.1. No migration or special update steps; follow the [container update guide](docs/updating.md).
+
 ## DangerRoom 1.3.1 · 2026-12-05
 
 - Left-align the Metron integration labels and descriptions and keep their toggle switches beside the text at a consistent 48 × 28 pixels. Override the shared label column layout that stretched the switches vertically.
