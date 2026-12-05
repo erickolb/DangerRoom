@@ -147,7 +147,7 @@ See [Metron data mapping](docs/metron-data-mapping.md) and [API and data model](
 These credits also appear in the footer's collapsed **Credits** section. The visual defaults use deep wine surfaces, scarlet accents, warm text, Georgia headings, system body text, rounded panels, and responsive controls.
 
 ## Releases
-Current Server Build: version 1.3.2
+Current Server Build: version 1.3.3
 
 Stable Hardlight: [Android 1.3.2, code 26](https://github.com/erickolb/DangerRoom/releases/tag/v1.3.2) and [iOS 1.3.1, build 5](https://github.com/erickolb/DangerRoom/releases/tag/ios-v1.3.1-build5).
 

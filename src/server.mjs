@@ -256,12 +256,12 @@ export function createApp(options = {}) {
   });
   server.requestTimeout = 60000;
   server.on('listening',()=>integration.start());
-  server.on('close', () => {void integration.close().then(()=>db.close());});
+  server.on('close', () => {metron.close?.();void integration.close().then(()=>db.close());});
   return { server, repo, metron, covers, devices, integration };
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { server } = createApp();
+  const { server, integration } = createApp();
   const port = Number(process.env.PORT || 4340), host = process.env.HOST || '127.0.0.1';
   server.listen(port, host, () => console.log(`DangerRoom ${releases[0].version} · http://${host}:${port}`));
-  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => server.close());
+  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => {void integration.close();server.close();});
 }

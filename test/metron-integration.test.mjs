@@ -8,10 +8,10 @@ import {createApp} from '../src/server.mjs';
 import {MetronIntegration,metronRating} from '../src/metron-integration.mjs';
 
 const raw=id=>({id,series:{id:4,name:'Test Heroes',year_began:2024,volume:1},number:String(id),publisher:{id:1,name:'Test'},image:null,variants:[]});
-async function harness(t,{remote=[],fetchOverride,token='test-token'}={}){
+async function harness(t,{remote=[],fetchOverride,token='test-token',metronOptions={}}={}){
   const dir=await mkdtemp(join(tmpdir(),'dangerroom-integration-'));
   const calls=[],items=new Map(remote.map(id=>[id,{id:id+1000,issue:raw(id),quantity:3,rating:2,is_read:true}]));
-  const app=createApp({dataDir:dir,integrationOptions:{autoProcess:false},metronOptions:{token,interval:0,fetchImpl:async(url,options)=>{
+  const app=createApp({dataDir:dir,integrationOptions:{autoProcess:false},metronOptions:{token,interval:0,...metronOptions,fetchImpl:async(url,options)=>{
     const path=new URL(url).pathname.slice(5)+new URL(url).search;
     const data=options.body?JSON.parse(options.body):undefined;
     calls.push({path,method:options.method,data,headers:options.headers});
@@ -228,4 +228,57 @@ test('retrying an old failed review cannot overwrite a newer local rating',async
   const old=h.integration.state().events[0];assert.equal(old.status,'failed');
   await h.request('/api/issues/1/rating','PATCH',{rating:4.5,edition_key:'standard'});
   assert.equal((await h.request(`/api/metron/integration/events/${old.id}/retry`,'POST')).status,409);
+});
+
+
+test('inventory pagination resumes its rejected read after 429 with reduced shared pacing',async t=>{
+  let now=Date.now(),rejected=false;const attempts=[],waits=[];
+  const h=await harness(t,{remote:[1,2,3],metronOptions:{now:()=>now,sleep:async ms=>{waits.push(ms);now+=ms;}},fetchOverride:({path})=>{
+    if(path.startsWith('collection/?'))attempts.push({path,at:now});
+    if(path==='collection/?page=2'&&!rejected){rejected=true;return new Response('',{status:429,headers:{'Retry-After':'2'}});}
+  }});
+  h.integration.update({inventory:true});h.integration.check(true);const state=await h.finish();
+  assert.equal(state.job.status,'complete');assert.equal(state.report.metron_count,3);assert.equal(state.job.rate_limit_retries,1);
+  assert.deepEqual(attempts.map(row=>row.path),['collection/?page=1','collection/?page=2','collection/?page=2']);
+  assert.ok(attempts[2].at-attempts[1].at>=2000);assert.ok(h.metron.pacingInterval()>=1000);assert.ok(waits.length);
+});
+
+test('selected inventory write is requeued after 429 and the job continues through remaining items',async t=>{
+  let now=Date.now(),rejected=false;const writes=[];
+  const h=await harness(t,{metronOptions:{now:()=>now,sleep:async ms=>{now+=ms;}},fetchOverride:({path,data})=>{
+    if(path==='collection/add/'){
+      writes.push({id:data.issue_id,at:now});
+      if(!rejected){rejected=true;return new Response('',{status:429,headers:{'Retry-After':'3'}});}
+    }
+  }});
+  await h.add(1);await h.add(2);h.integration.update({inventory:true});h.integration.check(true);let state=await h.finish();
+  h.integration.synchronize({report_id:state.report.id,all:true});state=await h.finish();
+  assert.equal(state.job.status,'complete');assert.deepEqual(state.job.errors,[]);assert.equal(state.report.local_percent,100);
+  assert.deepEqual(writes.map(row=>row.id),[1,1,2]);assert.ok(writes[1].at-writes[0].at>=3000);assert.ok(writes[2].at-writes[1].at>=1000);
+});
+
+test('429 requeues durable scrobbles while ambiguous failures remain non-retryable',async t=>{
+  let now=Date.now(),rejected=false,count=0;
+  const h=await harness(t,{metronOptions:{now:()=>now,sleep:async ms=>{now+=ms;}},fetchOverride:({path})=>{
+    if(path==='collection/scrobble/'){count++;if(!rejected){rejected=true;return new Response('',{status:429,headers:{'Retry-After':'2'}});}}
+  }});
+  h.integration.update({journal:true});await h.add(1,{log_date:'2026-11-01'});await h.integration.pump();
+  assert.equal(h.integration.state().events[0].status,'pending');assert.match(h.integration.state().events[0].error,/automatic retry/);
+  await h.integration.pump();assert.equal(count,1);
+  now+=2000;await h.integration.pump();assert.equal(count,2);assert.equal(h.integration.state().events[0].status,'sent');
+});
+
+
+test('an inventory check waits through daily quota exhaustion and resumes the same next page',async t=>{
+  let now=Date.now(),firstAt=null,secondAt=null;
+  const h=await harness(t,{remote:[1,2,3],metronOptions:{now:()=>now,sleep:async ms=>{now+=ms;}},fetchOverride:({path,items})=>{
+    if(path==='collection/?page=1'){
+      firstAt=now;
+      return Response.json({count:3,next:'page2',results:[...items.values()].slice(0,2)},{headers:{'X-RateLimit-Sustained-Remaining':'0','X-RateLimit-Sustained-Reset':String((now+86400000)/1000)}});
+    }
+    if(path==='collection/?page=2')secondAt=now;
+  }});
+  h.integration.update({inventory:true});h.integration.check(true);const state=await h.finish();
+  assert.equal(state.job.status,'complete');assert.equal(state.report.metron_count,3);
+  assert.ok(secondAt-firstAt>=86400000);assert.equal(state.job.rate_limit_retries,1);
 });

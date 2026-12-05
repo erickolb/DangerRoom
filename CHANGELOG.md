@@ -1,5 +1,13 @@
 # Changelog
 
+## DangerRoom 1.3.3 · 2026-12-05
+
+- Pace all Metron reads and writes through the same queue, honoring the full persisted next-request delay and proactively spacing requests using burst and sustained remaining/reset headers. Persist a slower pace after HTTP 429.
+- Requeue rate-limited inventory reads/writes and continue manual checks/synchronization automatically after Retry-After and quota reset deadlines. Daily quota pauses wait for their reset instead of failing the job. Explicitly rejected background inventory/review/journal events return to pending for automatic retry; ambiguous reading failures are still never replayed.
+
+- Show the existing cover-loading working animation beside **Synchronize**, with immediate starting feedback and live per-issue progress. Keep completion/failure status and item errors near the button, including when all differences have been resolved. Use the static loading artwork for reduced-motion preferences.
+- Server/web-only update; Android Hardlight remains 1.3.2 and iOS remains 1.3.1. No migration or special update steps; follow the [container update guide](docs/updating.md).
+
 ## DangerRoom 1.3.2 · 2026-12-05
 
 - Keep inventory synchronization checkboxes beside their comic information in both directional lists. Long titles wrap beside the checkbox.

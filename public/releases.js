@@ -1,5 +1,8 @@
 // Newest first; source for the app version and visible changelog.
 export const releases = [{
+  version: '1.3.3', date: '2026-12-05', title: 'Metron pacing and synchronization progress',
+  changes: ['Pace Metron reads and writes using the shared queue and reported burst/daily quotas. Requeue HTTP 429 rejections and automatically resume after cooldown at a slower pace, retaining the current page or item.', 'Show the existing cover-loading working animation and live progress beside Synchronize, including immediate starting feedback and completion or failure status. Respect reduced-motion preferences.', 'Server/web-only update. Android Hardlight remains 1.3.2; iOS remains 1.3.1. No migration or special update steps.'],
+}, {
   version: '1.3.2', date: '2026-12-05', title: 'Inventory synchronization checkbox layout',
   changes: ['Keep each inventory synchronization checkbox on the same line as its comic information in both directions, with long titles wrapping beside the checkbox.', 'Server/web-only cosmetic fix. Android Hardlight remains 1.3.2; iOS remains 1.3.1. No migration or special update steps.'],
 }, {

@@ -113,3 +113,10 @@ These management endpoints are available only through the web API, not `/mobile/
 A report includes `id`, `checked_at`, `local_count`, `metron_count`, `shared`, `local_percent`, `metron_percent`, and `missing` entries (`key`, `direction`, `issue_id`, `label`, plus `collection_id` for imports). Percentages use distinct issue IDs; empty denominators yield 100. Manual jobs/report snapshots are process-local and reset on restart. Jobs include `status`, `type`, `progress`, per-item `errors`, and an optional overall `error`.
 
 `metron_integration_settings` stores the feature switches and a one-way credential fingerprint; it does not store raw credentials. `metron_events` stores kind, issue ID, event payload, fingerprint, timestamp, delivery status, and a sanitized error. Event insertion participates in the local mutation transaction. Pending inventory/review events survive restart; interrupted scrobbles become uncertain instead of being resent. A credential change resets the switches and cancels old pending deliveries.
+
+
+### Metron request pacing (server 1.3.3)
+
+All provider reads and writes use the same serialized queue and honor the full persisted `next_request` deadline. Burst and sustained remaining/reset response headers proactively increase spacing; explicit HTTP 429 responses increase the persisted minimum `request_interval`. `Retry-After` (seconds or HTTP date), exhausted burst/daily reset headers, and the next-request deadline all constrain the next attempt.
+
+Manual integration jobs retain their page/item on HTTP 429 and automatically resume after the cooldown. Their status remains `running`, with `retry_at` and `rate_limit_retries` when applicable; GET integration state reports pacing waits in `job.progress`. Rate-limited background events return to `pending` for automatic delivery after cooldown. Other failures retain their existing handling, including no automatic replay for an uncertain reading scrobble. Provider waits are cancellable during server shutdown; manual snapshots remain process-local and a restart requires a fresh check.
