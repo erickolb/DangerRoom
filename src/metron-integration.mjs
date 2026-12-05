@@ -70,6 +70,7 @@ export class MetronIntegration {
     id=positiveId(id,'Event');
     const row=this.db.prepare("SELECT * FROM metron_events WHERE id=? AND account=? AND status='failed'").get(id,this.account);
     if(!row||row.kind==='journal'||!this.settings[row.kind])throw new AppError(409,'Only failed inventory and review events with integration enabled can be retried.');
+    if(row.kind==='reviews'&&this.repo.issue(row.issue_id)?.user_rating!==JSON.parse(row.payload).rating)throw new AppError(409,'This rating has changed in DangerRoom. Submit the current rating instead of retrying an older one.');
     this.db.prepare("UPDATE metron_events SET status='pending',error=NULL WHERE id=?").run(id);return this.state();
   }
   requireInventory(){if(!this.settings.inventory||!this.account)throw new AppError(409,'Enable inventory integration first.');}
@@ -143,7 +144,8 @@ export class MetronIntegration {
               if(!edition)throw new AppError(502,'Metron returned no standard cover.');
               const file=edition.cover_file||await this.covers.save(edition.source_image);
               const {editions,copies,read,saved_at,user_rating,reading_log_count,subscribed,...metadata}=issue;
-              this.repo.save(metadata,edition,file,{owned:true,read:false},{integrate:false});
+              // Metadata/artwork fetches yield to ordinary local additions. Recheck immediately before saving.
+              if(!this.repo.issueStatus(row.issue_id).owned)this.repo.save(metadata,edition,file,{owned:true,read:false},{integrate:false});
             }
           }
         }catch(error){

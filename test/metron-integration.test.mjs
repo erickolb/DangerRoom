@@ -209,3 +209,23 @@ test('a changed remote entry is not imported and already-owned incoming issues d
   assert.equal(h.repo.collection('owned').length,1);assert.equal(h.repo.issue(3),null);
   assert.equal(state.job.errors[0].key,'to-dangerroom:3');
 });
+
+
+test('an ordinary local addition during an inventory import does not create a duplicate copy',async t=>{
+  const h=await harness(t,{remote:[2]});h.integration.update({inventory:true});
+  h.integration.check(true);let state=await h.finish();
+  h.integration.covers={save:async()=>{
+    const {editions,...metadata}=await h.metron.issue(2);
+    h.repo.save(metadata,editions[0],null,{owned:true,read:false});return null;
+  }};
+  h.integration.synchronize({report_id:state.report.id,all:true});state=await h.finish();
+  assert.deepEqual(state.job.errors,[]);assert.equal(h.repo.issue(2).copies.length,1);
+});
+
+test('retrying an old failed review cannot overwrite a newer local rating',async t=>{
+  const h=await harness(t,{fetchOverride:({options})=>options.method==='PATCH'?new Response('',{status:503}):undefined});
+  h.integration.update({reviews:true});await h.add(1,{rating:2.5});await h.drain();
+  const old=h.integration.state().events[0];assert.equal(old.status,'failed');
+  await h.request('/api/issues/1/rating','PATCH',{rating:4.5,edition_key:'standard'});
+  assert.equal((await h.request(`/api/metron/integration/events/${old.id}/retry`,'POST')).status,409);
+});
