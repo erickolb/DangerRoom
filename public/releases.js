@@ -1,5 +1,8 @@
 // Newest first; source for the app version and visible changelog.
 export const releases = [{
+  version: '1.3.4', date: '2026-12-05', title: 'Metron review reconciliation',
+  changes: ['Add Metron Review Integration when Reviews is enabled. Compare all read or rated comics, ignoring half-star ratings that already map to the same Metron whole star.', 'Show synchronization percentages and text-only selectable differences, with direction choices for conflicts. Reuse quota pacing, automatic 429 retry, and working/progress feedback.', 'Preserve ownership and reading journals during review imports. Keep matching local half-star ratings. Metron cannot be marked unread through its API; affected rows explain the available direction.', 'Server/web-only incremental update. Android Hardlight remains 1.3.2; iOS remains 1.3.1. No migration or special update steps.'],
+}, {
   version: '1.3.3', date: '2026-12-05', title: 'Metron pacing and synchronization progress',
   changes: ['Pace Metron reads and writes using the shared queue and reported burst/daily quotas. Requeue HTTP 429 rejections and automatically resume after cooldown at a slower pace, retaining the current page or item.', 'Show the existing cover-loading working animation and live progress beside Synchronize, including immediate starting feedback and completion or failure status. Respect reduced-motion preferences.', 'Server/web-only update. Android Hardlight remains 1.3.2; iOS remains 1.3.1. No migration or special update steps.'],
 }, {

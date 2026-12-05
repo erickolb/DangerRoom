@@ -1,5 +1,13 @@
 # Changelog
 
+## DangerRoom 1.3.4 · 2026-12-05
+
+- Add **Metron Review Integration** between inventory controls and diagnostics, visible only with Reviews enabled. Compare all comics marked read **or** rated in either system, including rated-but-unread comics. Already-equivalent whole-star mappings (4.5 → 4; 0.5 → 1) are synchronized.
+- Show two synchronization percentages and text-only checkbox rows with each side's read status and personal rating. Check all / Check none appear above and below. Selected conflicts require an explicit direction before Synchronize is enabled; unsupported Metron unread changes are explained and unavailable.
+- Reuse the shared provider queue, proactive quota pacing, automatic HTTP 429 retry, confirmation before checking, working animation, and live progress. Revalidate checked values before overwriting changes made since the snapshot.
+- Review imports never add owned copies or journal entries, never echo into outbound integrations, and preserve matching local half-star ratings. Explicit imports can replace or clear a rating or change read status while retaining existing journal entries. Exporting a previously unread Metron issue requires one scrobble using the local marked-read timestamp; already-read Metron issues are not scrobbled again. Ratings use the rating-only endpoint.
+- Server/web-only incremental update; Android Hardlight remains 1.3.2 and iOS remains 1.3.1. No migration or special update steps; follow the [container update guide](docs/updating.md). See [Metron integration](docs/metron-account-integration.md) for reconciliation behavior.
+
 ## DangerRoom 1.3.3 · 2026-12-05
 
 - Pace all Metron reads and writes through the same queue, honoring the full persisted next-request delay and proactively spacing requests using burst and sustained remaining/reset headers. Persist a slower pace after HTTP 429.

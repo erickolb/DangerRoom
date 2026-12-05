@@ -14,6 +14,7 @@ import { Devices } from './devices.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const staticFiles = new Map([
+  ['/metron-reviews.js', ['metron-reviews.js','text/javascript; charset=utf-8']],
   ['/metron-control.js', ['metron-control.js','text/javascript; charset=utf-8']],
   ['/journal-share.js', ['journal-share.js','text/javascript; charset=utf-8']],
   ['/cover-art.js', ['cover-art.js','text/javascript; charset=utf-8']],
@@ -99,6 +100,8 @@ export function createApp(options = {}) {
         if(mobile)throw new AppError(403,'Manage Metron account integration in the web application.');
         if(req.method==='GET'&&url.pathname==='/api/metron/integration')return send(200,integration.state());
         if(req.method==='PATCH'&&url.pathname==='/api/metron/integration')return send(200,integration.update(await body(req)));
+        if(req.method==='POST'&&url.pathname==='/api/metron/integration/reviews/check')return send(202,integration.checkReviews((await body(req)).confirmed));
+        if(req.method==='POST'&&url.pathname==='/api/metron/integration/reviews/synchronize')return send(202,integration.synchronizeReviews(await body(req,1024*1024)));
         if(req.method==='POST'&&url.pathname==='/api/metron/integration/check')return send(202,integration.check((await body(req)).confirmed));
         if(req.method==='POST'&&url.pathname==='/api/metron/integration/synchronize')return send(202,integration.synchronize(await body(req,1024*1024)));
         const retry=url.pathname.match(/^\/api\/metron\/integration\/events\/(\d+)\/retry$/);

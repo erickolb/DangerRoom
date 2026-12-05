@@ -120,3 +120,15 @@ A report includes `id`, `checked_at`, `local_count`, `metron_count`, `shared`, `
 All provider reads and writes use the same serialized queue and honor the full persisted `next_request` deadline. Burst and sustained remaining/reset response headers proactively increase spacing; explicit HTTP 429 responses increase the persisted minimum `request_interval`. `Retry-After` (seconds or HTTP date), exhausted burst/daily reset headers, and the next-request deadline all constrain the next attempt.
 
 Manual integration jobs retain their page/item on HTTP 429 and automatically resume after the cooldown. Their status remains `running`, with `retry_at` and `rate_limit_retries` when applicable; GET integration state reports pacing waits in `job.progress`. Rate-limited background events return to `pending` for automatic delivery after cooldown. Other failures retain their existing handling, including no automatic replay for an uncertain reading scrobble. Provider waits are cancellable during server shutdown; manual snapshots remain process-local and a restart requires a fresh check.
+
+
+### Review reconciliation (server 1.3.4)
+
+`GET /api/metron/integration` also returns `review_report`; manual `job.scope` distinguishes `inventory` and `reviews`. One manual/provider job runs at a time. Review management remains web-only and requires `reviews:true`, independently of Inventory.
+
+| Method and path | Behavior |
+| --- | --- |
+| `POST /api/metron/integration/reviews/check` | `{confirmed:true}` starts a 202 background comparison of all local/remote read OR rated issues. Shared quota pacing and automatic HTTP 429 retry apply to every provider read. |
+| `POST /api/metron/integration/reviews/synchronize` | `{report_id,selected:["review:42"],directions:{"review:42":"to-metron"}}` starts a 202 job. Every selected entry requires an allowed direction (`to-metron` or `to-dangerroom`). No implicit conflict resolution. |
+
+Review reports use the inventory report's counts/percentages and `missing` array, but each row has `key:"review:<id>"`, `issue_id`, `collection_id`, `label`, `local:{read,rating}`, `metron:{read,rating}`, `directions`, and an optional explanatory `note`. A match requires identical read state and equal ratings after the established local-to-Metron rounding. Rows are validated against current values before applying. Imports atomically update read/rating data without owned copies, journal entries, or outbound event echo; matching local half-stars are retained. Metron unread exports are unavailable because its API has no unread action. Read exports scrobble only if Metron is not already read, using the local marked-read timestamp.

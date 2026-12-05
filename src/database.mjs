@@ -198,6 +198,22 @@ export class Repository {
   removeWant(id, key) {
     this.db.prepare('DELETE FROM wants WHERE issue_id=? AND edition_key=?').run(id,key);
   }
+  reconcileReview(issue,edition,coverFile,{read,rating}) {
+    validateRating(rating);
+    if(typeof read!=='boolean')throw new AppError(400,'Read status must be true or false.');
+    const now=new Date().toISOString();
+    this.db.exec('BEGIN IMMEDIATE');
+    try{
+      this.db.prepare('INSERT OR IGNORE INTO issues VALUES (?,?,?)').run(issue.id,JSON.stringify(issue),now);
+      this.db.prepare(`INSERT INTO editions VALUES (?,?,?,?) ON CONFLICT(issue_id,key) DO UPDATE SET cover_file=COALESCE(editions.cover_file,excluded.cover_file)`).run(issue.id,edition.key,JSON.stringify(edition),coverFile);
+      if(rating===null)this.db.prepare('DELETE FROM issue_ratings WHERE issue_id=?').run(issue.id);
+      else this.db.prepare('INSERT INTO issue_ratings VALUES (?,?,?) ON CONFLICT(issue_id) DO UPDATE SET half_stars=excluded.half_stars,rated_at=excluded.rated_at').run(issue.id,rating*2,now);
+      if(read)this.db.prepare('INSERT OR IGNORE INTO reads VALUES (?,?,?)').run(issue.id,edition.key,now);
+      else this.db.prepare('DELETE FROM reads WHERE issue_id=?').run(issue.id);
+      this.db.exec('COMMIT');
+    }catch(error){this.db.exec('ROLLBACK');throw error;}
+    return this.issue(issue.id);
+  }
   integrationEvent(kind,id,payload) {
     const row=this.db.prepare('SELECT payload FROM metron_integration_settings WHERE id=1').get();
     const settings=row ? JSON.parse(row.payload) : {};

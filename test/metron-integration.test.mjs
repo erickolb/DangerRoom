@@ -20,7 +20,11 @@ async function harness(t,{remote=[],fetchOverride,token='test-token',metronOptio
       if(!items.has(data.issue_id))items.set(data.issue_id,{id:data.issue_id+1000,issue:raw(data.issue_id),quantity:1,rating:null,is_read:false});
       return Response.json(items.get(data.issue_id));
     }
-    if(path==='collection/scrobble/')return Response.json({id:data.issue_id+1000,issue:raw(data.issue_id),is_read:true});
+    if(path==='collection/scrobble/'){
+      if(!items.has(data.issue_id))items.set(data.issue_id,{id:data.issue_id+1000,issue:raw(data.issue_id),rating:null});
+      const item=items.get(data.issue_id);item.is_read=true;item.read_count=(item.read_count||0)+1;
+      return Response.json(item);
+    }
     if(path.startsWith('collection/?')){
       const page=Number(new URL(url).searchParams.get('page')),all=[...items.values()];
       return Response.json({count:all.length,next:page*2<all.length?'https://metron.cloud/api/collection/?page='+String(page+1):null,results:all.slice((page-1)*2,page*2)});
@@ -281,4 +285,75 @@ test('an inventory check waits through daily quota exhaustion and resumes the sa
   h.integration.update({inventory:true});h.integration.check(true);const state=await h.finish();
   assert.equal(state.job.status,'complete');assert.equal(state.report.metron_count,3);
   assert.ok(secondAt-firstAt>=86400000);assert.equal(state.job.rate_limit_retries,1);
+});
+
+
+test('review comparison includes read OR rated comics, ignores mapped half-star differences, and gates on Reviews only',async t=>{
+  const h=await harness(t,{remote:[1,2,3,4,5,6]});
+  assert.equal((await h.request('/api/metron/integration/reviews/check','POST',{confirmed:true})).status,409);
+  await h.add(1,{read:true,rating:4.5});h.items.get(1).rating=4;
+  await h.add(2,{read:true,rating:3});h.items.get(2).rating=4;
+  await h.add(3,{read:true});h.items.get(3).rating=null;
+  h.items.get(4).is_read=false;h.items.get(4).rating=5;
+  await h.add(5);h.items.get(5).is_read=false;h.items.get(5).rating=null;
+  await h.add(6,{rating:2});await h.request('/api/issues/6/read','PATCH',{read:false});
+  await h.add(7,{read:true});
+  h.integration.update({reviews:true});
+  assert.equal((await h.request('/api/metron/integration/reviews/check','POST',{confirmed:false})).status,400);
+  assert.equal((await h.request('/api/metron/integration/reviews/check','POST',{confirmed:true})).status,202);
+  const state=await h.finish();assert.equal(state.job.scope,'reviews');assert.equal(state.job.status,'complete');
+  const report=state.review_report;
+  assert.equal(report.local_count,5);assert.equal(report.metron_count,5);assert.equal(report.shared,2);
+  assert.deepEqual(report.missing.map(row=>row.issue_id),[2,4,6,7]);
+  assert.deepEqual(report.missing.find(row=>row.issue_id===2).directions,['to-metron','to-dangerroom']);
+  assert.deepEqual(report.missing.find(row=>row.issue_id===6).directions,['to-dangerroom']);
+  assert.equal(h.integration.settings.inventory,false);
+});
+
+test('selected review synchronization applies both directions without ownership, journal backfill, or echo',async t=>{
+  const h=await harness(t,{remote:[1,2,3,4]});
+  await h.add(1,{rating:3});h.items.get(1).rating=4;
+  await h.add(2,{rating:4.5});h.items.get(2).rating=null;h.items.get(2).is_read=false;
+  await h.add(4,{rating:5,log_date:'2026-11-02'});h.items.get(4).rating=null;
+  h.items.get(3).rating=2;h.items.get(3).is_read=false;
+  h.integration.update({reviews:true,journal:true});h.integration.checkReviews(true);let state=await h.finish();
+  const report=state.review_report;
+  assert.equal((await h.request('/api/metron/integration/reviews/synchronize','POST',{report_id:report.id,selected:['review:1'],directions:{}})).status,400);
+  const sync=await h.request('/api/metron/integration/reviews/synchronize','POST',{report_id:report.id,selected:['review:1','review:2','review:3','review:4'],directions:{'review:1':'to-dangerroom','review:2':'to-metron','review:3':'to-dangerroom','review:4':'to-dangerroom'}});
+  assert.equal(sync.status,202);state=await h.finish();assert.deepEqual(state.job.errors,[]);
+  assert.equal(h.repo.issue(1).user_rating,4);assert.equal(h.items.get(2).rating,4);assert.equal(h.items.get(2).is_read,true);assert.equal(h.items.get(2).read_count,1);
+  assert.equal(h.repo.issue(2).user_rating,4.5);assert.equal(h.repo.issue(3).user_rating,2);assert.equal(h.repo.issue(3).read,null);
+  assert.equal(h.repo.issue(3).copies.length,0);assert.equal(h.repo.issueLog(3).length,0);
+  assert.equal(h.repo.issue(4).user_rating,null);assert.equal(h.repo.issueLog(4).length,1);
+  assert.equal(h.repo.db.prepare('SELECT COUNT(*) n FROM metron_events').get().n,0);
+  assert.equal(state.review_report.missing.length,0);
+  assert.equal(h.calls.filter(call=>call.path==='collection/scrobble/').length,1);
+});
+
+test('importing matching whole stars preserves a local half-star rating when only read status differs',async t=>{
+  const h=await harness(t,{remote:[1]});await h.add(1,{rating:4.5});await h.request('/api/issues/1/read','PATCH',{read:false});h.items.get(1).rating=4;
+  h.integration.update({reviews:true});h.integration.checkReviews(true);let state=await h.finish();
+  h.integration.synchronizeReviews({report_id:state.review_report.id,selected:['review:1'],directions:{'review:1':'to-dangerroom'}});state=await h.finish();
+  assert.deepEqual(state.job.errors,[]);assert.equal(h.repo.issue(1).user_rating,4.5);assert.ok(h.repo.issue(1).read);assert.equal(state.review_report.missing.length,0);
+});
+
+test('stale local and remote reviews cannot be overwritten by an old synchronization snapshot',async t=>{
+  const h=await harness(t,{remote:[1,2]});await h.add(1,{rating:4});await h.add(2,{rating:4});
+  h.integration.update({reviews:true});h.integration.checkReviews(true);let state=await h.finish();
+  await h.request('/api/issues/1/rating','PATCH',{rating:5,edition_key:'standard'});h.items.get(2).rating=3;
+  h.integration.synchronizeReviews({report_id:state.review_report.id,selected:['review:1','review:2'],directions:{'review:1':'to-dangerroom','review:2':'to-metron'}});state=await h.finish();
+  assert.equal(state.job.errors.length,2);assert.equal(h.repo.issue(1).user_rating,5);assert.equal(h.items.get(2).rating,3);
+});
+
+test('review synchronization retries a rate-limited scrobble and rating patch without duplicate accepted reads',async t=>{
+  let now=Date.now(),scrobbleRejected=false,patchRejected=false;
+  const h=await harness(t,{remote:[1],metronOptions:{now:()=>now,sleep:async ms=>{now+=ms;}},fetchOverride:({path,options})=>{
+    if(path==='collection/scrobble/'&&!scrobbleRejected){scrobbleRejected=true;return new Response('',{status:429,headers:{'Retry-After':'2'}});}
+    if(options.method==='PATCH'&&!patchRejected){patchRejected=true;return new Response('',{status:429,headers:{'Retry-After':'2'}});}
+  }});
+  await h.add(1,{rating:4.5});h.items.get(1).is_read=false;h.items.get(1).rating=null;
+  h.integration.update({reviews:true});h.integration.checkReviews(true);let state=await h.finish();
+  h.integration.synchronizeReviews({report_id:state.review_report.id,selected:['review:1'],directions:{'review:1':'to-metron'}});state=await h.finish();
+  assert.equal(state.job.status,'complete');assert.deepEqual(state.job.errors,[]);assert.equal(state.job.rate_limit_retries,2);
+  assert.equal(h.items.get(1).read_count,1);assert.equal(h.items.get(1).rating,4);assert.equal(state.review_report.missing.length,0);
 });

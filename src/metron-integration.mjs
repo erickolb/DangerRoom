@@ -8,7 +8,7 @@ export const metronRating=rating=>Math.max(1,Math.min(5,Math.floor(rating)));
 export class MetronIntegration {
   constructor(repo,metron,covers,{autoProcess=true}={}) {
     this.repo=repo;this.db=repo.db;this.metron=metron;this.covers=covers;this.autoProcess=autoProcess;
-    this.account=metron.accountKey||'';this.stopped=false;this.work=null;this.job=null;this.report=null;
+    this.account=metron.accountKey||'';this.stopped=false;this.work=null;this.job=null;this.report=null;this.reviewReport=null;
     const saved=this.db.prepare('SELECT payload FROM metron_integration_settings WHERE id=1').get();
     this.settings=saved ? JSON.parse(saved.payload) : {};
     if(this.settings.account!==this.account)this.settings={account:this.account,inventory:false,reviews:false,journal:false};
@@ -28,7 +28,7 @@ export class MetronIntegration {
     return {configured:Boolean(this.account),settings:Object.fromEntries(kinds.map(k=>[k,Boolean(this.settings[k])])),
       counts:this.db.prepare('SELECT status,COUNT(*) AS count FROM metron_events WHERE account=? GROUP BY status').all(this.account),
       events:this.db.prepare("SELECT id,kind,issue_id,status,error,created_at FROM metron_events WHERE account=? ORDER BY id DESC LIMIT 20").all(this.account),
-      job,report:this.report};
+      job,report:this.report,review_report:this.reviewReport};
   }
   update(data){
     if(Object.keys(data).length===0||Object.keys(data).some(k=>!kinds.includes(k)||typeof data[k]!=='boolean'))throw new AppError(400,'Send true or false for inventory, reviews, or journal.');
@@ -37,6 +37,7 @@ export class MetronIntegration {
     Object.assign(this.settings,data);this.persist();
     for(const kind of kinds)if(!this.settings[kind])this.db.prepare("UPDATE metron_events SET status='cancelled',error='Integration disabled.' WHERE kind=? AND account=? AND status IN ('pending','failed')").run(kind,this.account);
     if(!this.settings.inventory)this.report=null;
+    if(!this.settings.reviews)this.reviewReport=null;
     return this.state();
   }
   start(){if(this.autoProcess)this.timer=setInterval(()=>{void this.pump();},1000).unref();}
@@ -111,7 +112,7 @@ export class MetronIntegration {
         if(rows.has(id))throw new AppError(502,'Metron inventory changed during the check. Run Check Synchronization again.');
         rows.set(id,item);
       }
-      this.job.progress=`Checked ${rows.size} Metron inventory issues (page ${page}).`;
+      this.job.progress=`Checked ${rows.size} Metron ${this.job.scope==='reviews'?'review candidates':'inventory issues'} (page ${page}).`;
       if(!data.next){if(rows.size!==expected)throw new AppError(502,'Metron returned an incomplete inventory. Run Check Synchronization again.');return rows;}
     }
     throw new AppError(502,'Metron inventory has too many pages.');
@@ -126,10 +127,11 @@ export class MetronIntegration {
       metron_percent:remote.size ? shared/remote.size*100 : 100,local_percent:local.size ? shared/local.size*100 : 100,missing};
     this.remote=remote;return this.report;
   }
-  launch(type,operation){
-    this.requireInventory();
+  launch(type,operation,scope='inventory'){
+    if(scope==='reviews'){if(!this.settings.reviews||!this.account)throw new AppError(409,'Enable review integration first.');}
+    else this.requireInventory();
     if(this.job?.status==='running'||this.work)throw new AppError(409,'A Metron operation is already running. Try again shortly.');
-    this.job={id:randomUUID(),type,status:'running',progress:'Starting…',errors:[]};
+    this.job={id:randomUUID(),type,scope,status:'running',progress:'Starting…',errors:[]};
     this.work=(async()=>{
       try{await operation();this.job.status='complete';}catch(error){this.job.status='failed';this.job.error=error.status ? error.message : 'Metron inventory operation failed. Run the check again.';}
       finally{this.work=null;}
@@ -139,6 +141,100 @@ export class MetronIntegration {
   check(confirmed){
     if(confirmed!==true)throw new AppError(400,'Confirm the API-intensive inventory check.');
     return this.launch('check',async()=>{this.report=null;this.makeReport(await this.remoteInventory());this.job.progress='Inventory check complete.';});
+  }
+  localReviews(){
+    return new Map(this.db.prepare('SELECT id FROM issues').all().map(({id})=>{
+      const issue=this.repo.issue(id);return [id,{issue,read:Boolean(issue.read),rating:issue.user_rating}];
+    }).filter(([,item])=>item.read||item.rating!==null));
+  }
+  reviewValue(item){
+    const rating=item?.rating==null?null:Number(item.rating);
+    if(rating!==null&&(!Number.isInteger(rating)||rating<1||rating>5))throw new AppError(502,'Metron returned an invalid personal rating.');
+    return {read:Boolean(item?.is_read),rating};
+  }
+  makeReviewReport(remote){
+    const local=this.localReviews(),remoteRead=new Map([...remote].filter(([,item])=>item.is_read||item.rating!=null));
+    const ids=new Set([...local.keys(),...remoteRead.keys()]);let shared=0;const missing=[];
+    for(const id of ids){
+      const l=local.get(id),r=remote.get(id),rv=this.reviewValue(r),lv={read:l?.read||false,rating:l?.rating??null};
+      if(l&&remoteRead.has(id)&&lv.read===rv.read&&(lv.rating===null?null:metronRating(lv.rating))===rv.rating){shared++;continue;}
+      const directions=[];
+      // Metron exposes a rating patch and an additive read scrobble, but no unread operation.
+      if(l && (lv.read||!rv.read))directions.push('to-metron');
+      if(remoteRead.has(id))directions.push('to-dangerroom');
+      missing.push({key:`review:${id}`,issue_id:id,collection_id:r?.id??null,label:title(l?.issue||r.issue),local:lv,metron:rv,directions,
+        note:!lv.read&&rv.read?'Metron cannot be marked unread through its API.':''});
+    }
+    missing.sort((a,b)=>a.label.localeCompare(b.label,undefined,{numeric:true}));
+    this.reviewRemote=remote;
+    this.reviewReport={id:randomUUID(),checked_at:new Date().toISOString(),local_count:local.size,metron_count:remoteRead.size,shared,
+      local_percent:local.size?shared/local.size*100:100,metron_percent:remoteRead.size?shared/remoteRead.size*100:100,missing};
+    return this.reviewReport;
+  }
+  checkReviews(confirmed){
+    if(confirmed!==true)throw new AppError(400,'Confirm the API-intensive review check.');
+    return this.launch('check',async()=>{this.reviewReport=null;this.makeReviewReport(await this.remoteInventory());this.job.progress='Review check complete.';},'reviews');
+  }
+  synchronizeReviews(data){
+    if(!this.settings.reviews||!this.account)throw new AppError(409,'Enable review integration first.');
+    if(!this.reviewReport||data.report_id!==this.reviewReport.id)throw new AppError(409,'Run the review synchronization check again.');
+    if(!Array.isArray(data.selected)||!data.selected.length||data.selected.length>20000||data.selected.some(key=>typeof key!=='string'))throw new AppError(400,'Select one or more review entries.');
+    const keys=new Set(data.selected),rows=this.reviewReport.missing.filter(row=>keys.has(row.key));
+    if(rows.length!==keys.size)throw new AppError(400,'Choose entries from the current review check.');
+    const directions=data.directions;
+    if(!directions||typeof directions!=='object'||Array.isArray(directions)||rows.some(row=>!row.directions.includes(directions[row.key])))throw new AppError(400,'Choose an available synchronization direction for every selected review.');
+    const plans=rows.map(row=>({...row,direction:directions[row.key]}));
+    return this.launch('synchronize',async()=>{
+      let completed=0;
+      for(const row of plans){
+        this.job.progress=`Synchronizing reviews ${++completed} of ${plans.length}: ${row.label}`;
+        try{
+          const local=this.repo.issue(row.issue_id),lv={read:Boolean(local?.read),rating:local?.user_rating??null};
+          if(lv.read!==row.local.read||lv.rating!==row.local.rating)throw new AppError(409,'DangerRoom review changed after the check; run a fresh check.');
+          let remote=this.reviewRemote.get(row.issue_id);
+          if(remote){
+            remote=await this.provider(()=>this.metron.get(`collection/${remote.id}/`,0,true));
+            const rv=this.reviewValue(remote);
+            if(remote.issue?.id!==row.issue_id||rv.read!==row.metron.read||rv.rating!==row.metron.rating)throw new AppError(409,'Metron review changed after the check; run a fresh check.');
+          }
+          const latest=this.repo.issue(row.issue_id);
+          if(Boolean(latest?.read)!==row.local.read||(latest?.user_rating??null)!==row.local.rating)throw new AppError(409,'DangerRoom review changed during synchronization; run a fresh check.');
+          if(row.direction==='to-metron'){
+            remote=remote||await this.add(row.issue_id);
+            const rv=this.reviewValue(remote);
+            if(!lv.read&&rv.read)throw new AppError(409,'Metron cannot be marked unread through its API.');
+            // Never resend an already-read issue: review reconciliation is not journal backfill.
+            if(lv.read&&!rv.read){
+              const dateRead=local.read?.read_at;
+              const payload={issue_id:row.issue_id,...(dateRead?{date_read:dateRead}:{})};
+              await this.provider(()=>this.metron.request('collection/scrobble/',{method:'POST',body:payload}));
+              remote={...remote,is_read:true};
+            }
+            const rating=lv.rating===null?null:metronRating(lv.rating);
+            if(this.reviewValue(remote).rating!==rating)await this.provider(()=>this.metron.request(`collection/${remote.id}/`,{method:'PATCH',body:{rating}}));
+            this.reviewRemote.set(row.issue_id,{...remote,rating});
+          }else{
+            if(!remote)throw new AppError(409,'Metron review no longer exists.');
+            let issue=local,edition=local?.editions.find(e=>e.key===local.read?.edition_key)||local?.editions[0];
+            if(!edition){issue=await this.provider(()=>this.metron.issue(row.issue_id));edition=issue.editions.find(e=>e.key==='standard');}
+            if(!edition)throw new AppError(502,'No cover metadata is available.');
+            const file=edition.cover_file||await this.covers.save(edition.source_image);
+            const current=this.repo.issue(row.issue_id);
+            if(Boolean(current?.read)!==row.local.read||(current?.user_rating??null)!==row.local.rating)throw new AppError(409,'DangerRoom review changed during synchronization; run a fresh check.');
+            const rv=this.reviewValue(remote);
+            // Preserve a local half-star value when its mapped Metron rating already matches.
+            const rating=lv.rating!==null&&metronRating(lv.rating)===rv.rating?lv.rating:rv.rating;
+            const {editions,copies,read,saved_at,user_rating,reading_log_count,subscribed,...metadata}=issue;
+            this.repo.reconcileReview(metadata,edition,file,{read:rv.read,rating});
+          }
+        }catch(error){
+          this.job.errors.push({key:row.key,label:row.label,error:error.status?error.message:'Review synchronization failed. Check again before retrying.'});
+          if([502,503].includes(error.status)){this.job.progress='Stopped after a provider request failure. Remaining reviews are available after a new check.';break;}
+        }
+      }
+      this.makeReviewReport(this.reviewRemote);this.report=null;
+      if(!this.job.errors.length)this.job.progress='Selected reviews synchronized.';
+    },'reviews');
   }
   synchronize(data){
     this.requireInventory();
