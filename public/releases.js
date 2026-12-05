@@ -1,5 +1,8 @@
 // Newest first; source for the app version and visible changelog.
 export const releases = [{
+  version: '1.3.1', date: '2026-12-05', title: 'Metron control panel layout',
+  changes: ['Left-align the Metron integration labels and descriptions, keeping compact toggle switches beside each setting.', 'Server/web-only cosmetic fix. Android Hardlight remains 1.3.2; iOS remains 1.3.1. No migration or special update steps.'],
+}, {
   version: '1.3.0', date: '2026-12-04', title: 'Optional Metron account integration',
   changes: ['Replace the footer diagnostics link with Metron Control Panel. Independently enable future inventory additions, ratings, and reading journal scrobbles; all integrations default off.', 'Check both inventories with confirmation, view synchronization percentages and text-only differences, and synchronize selected issues in either direction. Existing inventory is untouched unless explicitly selected.', 'Metron ratings round down to whole stars, with a minimum of 1; local half-star ratings remain unchanged. Background delivery preserves local saves and avoids automatic replay of uncertain readings.', 'Server/web feature update only. Android Hardlight remains 1.3.2; iOS remains 1.3.1. Settings and events are added automatically in SQLite schema 9. Use the general container update guide; no additional configuration is needed when a Metron token is already configured.'],
 }, {

@@ -146,9 +146,9 @@ header .header-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));ga
 
 /* Metron account control panel */
 .metron-section{margin-top:32px;padding-top:24px;border-top:1px solid #61303e}
-.integration-switches{max-width:850px}.integration-setting{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:18px 0;border-bottom:1px solid #61303e}
+.integration-switches{max-width:850px}.integration-setting{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:24px;padding:18px 0;border-bottom:1px solid #61303e;text-align:left}.integration-setting>span{flex:1;min-width:0}
 .integration-setting small{display:block;margin-top:6px;color:#d4b9c1;line-height:1.6;font-size:.85rem}
-.integration-setting input[role=switch]{appearance:none;flex:0 0 48px;width:48px;height:28px;padding:3px;border:1px solid #b99da5;border-radius:20px;background:#36212b;cursor:pointer;margin:0}
+.integration-setting input[role=switch]{appearance:none;flex:0 0 48px;width:48px;height:28px;min-height:28px;max-height:28px;padding:3px;border:1px solid #b99da5;border-radius:20px;background:#36212b;cursor:pointer;margin:0}
 .integration-setting input[role=switch]::before{content:'';display:block;width:20px;height:20px;border-radius:50%;background:#e6d3d9;transition:transform .15s}
 .integration-setting input[role=switch]:checked{background:#a73350;border-color:#ffb2be}.integration-setting input[role=switch]:checked::before{transform:translateX(20px)}
 .integration-setting input:focus-visible{outline:3px solid #ffb2be;outline-offset:4px}.integration-setting input:disabled{opacity:.5;cursor:default}
