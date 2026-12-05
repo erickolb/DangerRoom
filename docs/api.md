@@ -132,3 +132,8 @@ Manual integration jobs retain their page/item on HTTP 429 and automatically res
 | `POST /api/metron/integration/reviews/synchronize` | `{report_id,selected:["review:42"],directions:{"review:42":"to-metron"}}` starts a 202 job. Every selected entry requires an allowed direction (`to-metron` or `to-dangerroom`). No implicit conflict resolution. |
 
 Review reports use the inventory report's counts/percentages and `missing` array, but each row has `key:"review:<id>"`, `issue_id`, `collection_id`, `label`, `local:{read,rating}`, `metron:{read,rating}`, `directions`, and an optional explanatory `note`. A match requires identical read state and equal ratings after the established local-to-Metron rounding. Rows are validated against current values before applying. Imports atomically update read/rating data without owned copies, journal entries, or outbound event echo; matching local half-stars are retained. Metron unread exports are unavailable because its API has no unread action. Read exports scrobble only if Metron is not already read, using the local marked-read timestamp.
+
+
+### Rating export ownership (server 1.3.5)
+
+Automatic review events are recorded only if the issue has at least one owned copy at the time of the local rating change. Delivery, manual retry, and each paced provider write verify current ownership; pending automatic exports for issues no longer owned become `cancelled` without creating/updating a Metron collection item. Manual review reports omit `to-metron` from unowned rows' `directions` and explain the ownership requirement in `note`. Rows with no directions remain informational and are not selectable. Existing remote records, local ratings, inbound imports, and journal synchronization are unchanged.

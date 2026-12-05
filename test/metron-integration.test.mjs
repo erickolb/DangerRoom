@@ -357,3 +357,50 @@ test('review synchronization retries a rate-limited scrobble and rating patch wi
   assert.equal(state.job.status,'complete');assert.deepEqual(state.job.errors,[]);assert.equal(state.job.rate_limit_retries,2);
   assert.equal(h.items.get(1).read_count,1);assert.equal(h.items.get(1).rating,4);assert.equal(state.review_report.missing.length,0);
 });
+
+
+test('ratings outside My Collection stay local and do not enqueue automatic review exports',async t=>{
+  const h=await harness(t);h.integration.update({reviews:true});
+  await h.add(1,{owned:false,read:true,rating:4.5});
+  await h.request('/api/issues/1/rating','PATCH',{rating:3.5,edition_key:'standard'});
+  await h.request('/api/issues/1/read','PATCH',{read:true,rating:2.5,edition_key:'standard'});
+  assert.equal(h.repo.issue(1).user_rating,2.5);assert.equal(h.repo.issue(1).copies.length,0);
+  assert.equal(h.repo.db.prepare("SELECT COUNT(*) n FROM metron_events WHERE kind='reviews'").get().n,0);
+  await h.integration.pump();assert.equal(h.calls.filter(c=>c.path.startsWith('collection/')).length,0);
+  await h.add(1);await h.request('/api/issues/1/rating','PATCH',{rating:4.5,edition_key:'standard'});await h.drain();
+  assert.equal(h.items.get(1).rating,4);assert.equal(h.repo.issue(1).user_rating,4.5);
+});
+
+test('queued ratings are cancelled if the last owned copy is removed before delivery',async t=>{
+  const h=await harness(t);h.integration.update({reviews:true});await h.add(1,{rating:4});
+  h.repo.removeCopy(h.repo.issue(1).copies[0].id);await h.integration.pump();
+  assert.equal(h.integration.state().events[0].status,'cancelled');assert.match(h.integration.state().events[0].error,/My Collection/);
+  assert.equal(h.calls.filter(c=>c.path.startsWith('collection/')).length,0);
+});
+
+test('ownership is checked again after provider pacing before the rating can create a Metron entry',async t=>{
+  let now=Date.now(),h,removeDuringWait=false;
+  h=await harness(t,{metronOptions:{now:()=>now,sleep:async ms=>{now+=ms;if(removeDuringWait){removeDuringWait=false;h.repo.removeCopy(h.repo.issue(1).copies[0].id);}}}});
+  h.integration.update({reviews:true});await h.add(1,{rating:4});
+  h.repo.statePut('next_request',now+1000);removeDuringWait=true;await h.integration.pump();
+  assert.equal(h.integration.state().events[0].status,'cancelled');assert.equal(h.calls.filter(c=>c.path.startsWith('collection/')).length,0);
+});
+
+test('manual review export is unavailable for unowned comics but inbound review synchronization still works',async t=>{
+  const h=await harness(t,{remote:[2]});await h.add(1,{owned:false,read:true,rating:4.5});await h.add(2,{owned:false,read:true,rating:4});
+  h.integration.update({reviews:true});h.integration.checkReviews(true);let state=await h.finish();
+  assert.deepEqual(state.review_report.missing.find(r=>r.issue_id===1).directions,[]);
+  assert.deepEqual(state.review_report.missing.find(r=>r.issue_id===2).directions,['to-dangerroom']);
+  const invalid=await h.request('/api/metron/integration/reviews/synchronize','POST',{report_id:state.review_report.id,selected:['review:1'],directions:{'review:1':'to-metron'}});assert.equal(invalid.status,400);
+  h.integration.synchronizeReviews({report_id:state.review_report.id,selected:['review:2'],directions:{'review:2':'to-dangerroom'}});state=await h.finish();
+  assert.deepEqual(state.job.errors,[]);assert.equal(h.repo.issue(2).user_rating,2);assert.equal(h.repo.issue(2).copies.length,0);
+  assert.equal(h.calls.filter(c=>c.method!=='GET'&&c.path.startsWith('collection/')).length,0);
+});
+
+test('manual rating exports recheck ownership when the checked comic is subsequently removed',async t=>{
+  const h=await harness(t);await h.add(1,{rating:4});h.integration.update({reviews:true});h.integration.checkReviews(true);let state=await h.finish();
+  h.repo.removeCopy(h.repo.issue(1).copies[0].id);
+  h.integration.synchronizeReviews({report_id:state.review_report.id,selected:['review:1'],directions:{'review:1':'to-metron'}});state=await h.finish();
+  assert.equal(state.job.errors.length,1);assert.match(state.job.errors[0].error,/My Collection/);
+  assert.equal(h.calls.filter(c=>c.method!=='GET'&&c.path.startsWith('collection/')).length,0);
+});

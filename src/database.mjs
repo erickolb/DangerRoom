@@ -215,6 +215,7 @@ export class Repository {
     return this.issue(issue.id);
   }
   integrationEvent(kind,id,payload) {
+    if(kind==='reviews'&&!this.issueStatus(id).owned)return;
     const row=this.db.prepare('SELECT payload FROM metron_integration_settings WHERE id=1').get();
     const settings=row ? JSON.parse(row.payload) : {};
     if(!settings[kind] || !settings.account)return;

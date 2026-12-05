@@ -1,5 +1,8 @@
 // Newest first; source for the app version and visible changelog.
 export const releases = [{
+  version: '1.3.5', date: '2026-12-05', title: 'Keep unowned ratings local',
+  changes: ['Require My Collection ownership for automatic and manual rating exports to Metron. Skip pending exports if the last owned copy was removed, and recheck ownership immediately before each paced write.', 'Explain unavailable exports in review differences and exclude them from Check all. Preserve local ratings, inbound review synchronization, existing Metron entries, and reading-journal behavior.', 'Server-only incremental update. Android Hardlight remains 1.3.2; iOS remains 1.3.1. No migration or special update steps.'],
+}, {
   version: '1.3.4', date: '2026-12-05', title: 'Metron review reconciliation',
   changes: ['Add Metron Review Integration when Reviews is enabled. Compare all read or rated comics, ignoring half-star ratings that already map to the same Metron whole star.', 'Show synchronization percentages and text-only selectable differences, with direction choices for conflicts. Reuse quota pacing, automatic 429 retry, and working/progress feedback.', 'Preserve ownership and reading journals during review imports. Keep matching local half-star ratings. Metron cannot be marked unread through its API; affected rows explain the available direction.', 'Server/web-only incremental update. Android Hardlight remains 1.3.2; iOS remains 1.3.1. No migration or special update steps.'],
 }, {

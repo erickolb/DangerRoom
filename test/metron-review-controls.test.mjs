@@ -23,3 +23,10 @@ test('review progress uses the working indicator only for an active review synch
   const other=controls.render(state({job:{scope:'inventory',type:'synchronize',status:'running',progress:'Inventory only',errors:[]}}),{});
   assert.doesNotMatch(other,/sync-working|Inventory only/);
 });
+
+
+test('unowned local-only ratings show the ownership explanation and a disabled selection',()=>{
+  const data=state();data.review_report.missing[0].directions=[];data.review_report.missing[0].note='DangerRoom → Metron requires this comic to be in My Collection.';
+  const html=createReviewControls(esc).render(data,{});
+  assert.match(html,/data-review-item[^>]*disabled/);assert.match(html,/My Collection/);assert.match(html,/No synchronization direction is available/);assert.doesNotMatch(html,/data-review-direction=/);
+});

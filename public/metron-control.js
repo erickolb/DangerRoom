@@ -11,7 +11,7 @@ export function mountMetronIntegration(container,{api,esc,current,notify}) {
     const syncStatus=syncing&&pendingAction==='synchronize'?'Starting synchronization…':syncError||job?.error||job?.progress;
     const syncFeedback=syncing||syncError||job?.type==='synchronize';
     if(reportId!==report?.id){selected.clear();reportId=report?.id;}
-    const toggles=[['inventory','Inventory','Add future inventory additions to your Metron collection.'],['reviews','Reviews','Send future ratings to Metron. Half stars round down (4.5 → 4); 0.5 sends 1. Your DangerRoom rating stays unchanged.'],['journal','Reading journal','Scrobble future reading journal entries to Metron, preserving their reading date.']];
+    const toggles=[['inventory','Inventory','Add future inventory additions to your Metron collection.'],['reviews','Reviews','Send future ratings for comics in My Collection to Metron. Ratings on unowned comics stay local. Half stars round down (4.5 → 4); 0.5 sends 1. Your DangerRoom rating stays unchanged.'],['journal','Reading journal','Scrobble future reading journal entries to Metron, preserving their reading date.']];
     const expanded=container.querySelector('.integration-delivery')?.open;
     const focus=document.activeElement;
     const focusKey=container.contains(focus) ? focus.dataset.integration : null;

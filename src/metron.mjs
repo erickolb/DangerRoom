@@ -111,7 +111,7 @@ export class Metron {
     return { cleared, ...this.diagnostics() };
   }
   async get(path, ttl, fresh = false) { return this.request(path,{ttl,fresh}); }
-  async request(path, {ttl=0,fresh=true,method='GET',body}={}) {
+  async request(path, {ttl=0,fresh=true,method='GET',body,beforeRequest}={}) {
     if(method!=='GET'){fresh=true;ttl=0;}
     const cacheGeneration = this.cacheGeneration;
     const requestKey = method==='GET' ? (fresh ? `fresh:${path}` : path) : Symbol(path);
@@ -131,6 +131,7 @@ export class Metron {
       checkPause();
       await this.waitUntil(this.repo.stateGet('next_request'));
       checkPause();
+      beforeRequest?.();
       this.repo.statePut('next_request', this.now() + this.pacingInterval());
       this.observed.requests++;
       const entry = { at: this.now(), source: 'DangerRoom', status: 'pending' };

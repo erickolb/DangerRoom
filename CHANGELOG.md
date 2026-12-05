@@ -1,5 +1,11 @@
 # Changelog
 
+## DangerRoom 1.3.5 · 2026-12-05
+
+- Keep ratings for comics outside **My Collection** local. Automatic ratings enqueue only for owned issues. Pending exports are cancelled if the last owned copy is removed before delivery; retries and every paced write recheck current ownership.
+- Require My Collection ownership for **DangerRoom → Metron** review reconciliation. Explain unavailable directions, disable rows with no supported direction, and omit those rows from Check all. Existing Metron entries are not deleted or modified by this policy change; inbound review imports and reading-journal synchronization remain available.
+- Server-only incremental update; Android Hardlight remains 1.3.2 and iOS remains 1.3.1. No migration or special update steps; follow the [container update guide](docs/updating.md).
+
 ## DangerRoom 1.3.4 · 2026-12-05
 
 - Add **Metron Review Integration** between inventory controls and diagnostics, visible only with Reviews enabled. Compare all comics marked read **or** rated in either system, including rated-but-unread comics. Already-equivalent whole-star mappings (4.5 → 4; 0.5 → 1) are synchronized.
