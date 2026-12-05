@@ -5,6 +5,7 @@ import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDatabase, Repository } from './database.mjs';
 import { Metron } from './metron.mjs';
+import { MetronIntegration } from './metron-integration.mjs';
 import { Covers } from './covers.mjs';
 import { AppError, positiveId } from './errors.mjs';
 import { releases } from '../public/releases.js';
@@ -13,6 +14,7 @@ import { Devices } from './devices.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const staticFiles = new Map([
+  ['/metron-control.js', ['metron-control.js','text/javascript; charset=utf-8']],
   ['/journal-share.js', ['journal-share.js','text/javascript; charset=utf-8']],
   ['/cover-art.js', ['cover-art.js','text/javascript; charset=utf-8']],
   ['/cover-unavailable.png', ['cover-unavailable.png','image/png']],
@@ -46,10 +48,10 @@ const staticFiles = new Map([
   ['/shopping-list.png', ['shopping-list.png', 'image/png']],
   ['/mask.png', ['mask.png', 'image/png']], ['/box-add.png', ['box-add.png', 'image/png']], ['/book-check.png', ['book-check.png', 'image/png']],
 ]);
-async function body(req) {
+async function body(req,limit=8192) {
   if (!req.headers['content-type']?.startsWith('application/json')) throw new AppError(415, 'Send JSON data.');
   let text = '';
-  for await (const chunk of req) { text += chunk; if (text.length > 8192) throw new AppError(413, 'Request is too large.'); }
+  for await (const chunk of req) { text += chunk; if (text.length > limit) throw new AppError(413, 'Request is too large.'); }
   try { const data = JSON.parse(text); if (!data || typeof data !== 'object' || Array.isArray(data)) throw Error(); return data; }
   catch { throw new AppError(400, 'Invalid JSON data.'); }
 }
@@ -65,6 +67,7 @@ export function createApp(options = {}) {
   const devices = new Devices(db);
   const metron = options.metron || new Metron(repo, { token: process.env.METRON_API_TOKEN, username: process.env.METRON_USERNAME, password: process.env.METRON_PASSWORD, ...options.metronOptions });
   const covers = options.covers || new Covers(dataDir, options.imageFetch, { db, ...options.coverOptions });
+  const integration=new MetronIntegration(repo,metron,covers,options.integrationOptions);
   const hosts = new Set(['127.0.0.1', 'localhost', '[::1]', ...(process.env.ALLOWED_HOSTS || '').split(',').map(h => h.trim()).filter(Boolean)]);
   const server = createServer(async (req, res) => {
     const send = (status, value) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(value)); };
@@ -91,6 +94,16 @@ export function createApp(options = {}) {
           if (row.edition.cover_file && !row.edition.black_bagged) unique.set(`${row.issue.id}:${row.edition.key}`, row);
         }
         return send(200, { items: [...unique.values()] });
+      }
+      if(url.pathname.startsWith('/api/metron/integration')){
+        if(mobile)throw new AppError(403,'Manage Metron account integration in the web application.');
+        if(req.method==='GET'&&url.pathname==='/api/metron/integration')return send(200,integration.state());
+        if(req.method==='PATCH'&&url.pathname==='/api/metron/integration')return send(200,integration.update(await body(req)));
+        if(req.method==='POST'&&url.pathname==='/api/metron/integration/check')return send(202,integration.check((await body(req)).confirmed));
+        if(req.method==='POST'&&url.pathname==='/api/metron/integration/synchronize')return send(202,integration.synchronize(await body(req,1024*1024)));
+        const retry=url.pathname.match(/^\/api\/metron\/integration\/events\/(\d+)\/retry$/);
+        if(req.method==='POST'&&retry)return send(200,integration.retry(retry[1]));
+        throw new AppError(404,'Integration action not found.');
       }
       if (req.method === 'POST' && url.pathname === '/api/metron/cache/flush') return send(200, metron.flushQueryCache());
       if (req.method === 'GET' && url.pathname === '/api/metron/diagnostics') return send(200, metron.diagnostics());
@@ -242,8 +255,9 @@ export function createApp(options = {}) {
     }
   });
   server.requestTimeout = 60000;
-  server.on('close', () => db.close());
-  return { server, repo, metron, covers, devices };
+  server.on('listening',()=>integration.start());
+  server.on('close', () => {void integration.close().then(()=>db.close());});
+  return { server, repo, metron, covers, devices, integration };
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { server } = createApp();

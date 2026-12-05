@@ -1,5 +1,14 @@
 # Changelog
 
+## DangerRoom 1.3.0 · 2026-12-04
+
+- Rename the footer link to **Metron Control Panel**. Add independent Inventory, Reviews, and Reading journal switches above the retained **Metron Diagnostics** section. All switches default off and only apply to future events handled by the server, including existing Hardlight clients' events.
+- Add a confirmation before **Check Synchronization**, which pages through the configured Metron account's inventory. Show the percentage synchronized in each direction and text-only checkbox lists of missing issues, with Check all / Check none above and below. **Synchronize** adds only selected missing issues in the appropriate direction.
+- Inventory comparison measures distinct issue membership, not covers or copy quantities. Incoming issues add one standard-cover copy without importing ratings or reading history. No automatic deletions, cleared ratings, backfills, or unselected imports.
+- Send new ratings through Metron's rating-only endpoint, rounding down to whole stars with a minimum of 1 (4.5 → 4; 0.5 → 1), while retaining the original local rating. Reading journal entries use Metron's scrobble endpoint, independently of review synchronization. Metron can create collection entries for either feature, even when Inventory is off.
+- Save outbound events atomically with local writes and deliver in the background through the existing provider request queue, cooldowns, and diagnostics. Preserve local data if Metron fails. No automatic retries after request failures; uncertain/interrupted readings are never replayed. Failed inventory and review events can be retried explicitly.
+- Server/web-only feature update; Android Hardlight stays **1.3.2**, iOS stays **1.3.1**. SQLite schema **9** automatically adds settings and an event outbox; existing inventory/history is unchanged. Integrations are bound to the configured credentials; changing the token resets switches and cancels old pending events. No new environment variables are required. Back up and update using the [general container update guide](docs/updating.md). See the [integration guide](docs/metron-account-integration.md) for behavior and API limitations.
+
 ## DangerRoom 1.2.5 · 2026-12-04
 
 - Remember My Collection's sort choice on each browser/device across navigation and restarts. Share the preference with Read and Rated Comics and Unread Comics. Explicit sort links take precedence; new browsers default to Alphabetical (Series).

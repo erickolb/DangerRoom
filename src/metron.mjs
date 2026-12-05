@@ -77,6 +77,7 @@ export class Metron {
     this.persistDiagnostics();
   }
   get configured() { return Boolean(this.authorization); }
+  get accountKey() { return this.configured ? createHash('sha256').update(this.authorization).digest('hex') : ''; }
   persistDiagnostics() {
     this.repo.db.prepare('INSERT OR REPLACE INTO metron_diagnostics VALUES (1,?)').run(JSON.stringify(this.observed));
   }
@@ -92,9 +93,11 @@ export class Metron {
     const cleared = this.repo.db.prepare('DELETE FROM cache').run().changes;
     return { cleared, ...this.diagnostics() };
   }
-  async get(path, ttl, fresh = false) {
+  async get(path, ttl, fresh = false) { return this.request(path,{ttl,fresh}); }
+  async request(path, {ttl=0,fresh=true,method='GET',body}={}) {
+    if(method!=='GET'){fresh=true;ttl=0;}
     const cacheGeneration = this.cacheGeneration;
-    const requestKey = fresh ? `fresh:${path}` : path;
+    const requestKey = method==='GET' ? (fresh ? `fresh:${path}` : path) : Symbol(path);
     const cached = !fresh && this.repo.cacheGet(path);
     if (cached) { this.observed.cache_hits++; this.persistDiagnostics(); return cached; }
     if (this.inflight.has(requestKey)) return this.inflight.get(requestKey);
@@ -117,7 +120,7 @@ export class Metron {
       this.observed.recent.unshift(entry); this.observed.recent.length = Math.min(20, this.observed.recent.length);
       this.persistDiagnostics();
       let response;
-      try { response = await this.fetch(`https://metron.cloud/api/${path}`, { headers: { Authorization: this.authorization, Accept: 'application/json', 'User-Agent': 'DangerRoom/0.1.0-alpha.1 (personal comic inventory)' }, signal: AbortSignal.timeout(20000), redirect: 'error' }); }
+      try { response = await this.fetch(`https://metron.cloud/api/${path}`, { method, ...(body===undefined?{}:{body:JSON.stringify(body)}), headers: { Authorization: this.authorization, Accept: 'application/json', ...(body===undefined?{}:{'Content-Type':'application/json'}), 'User-Agent': 'DangerRoom (personal comic inventory)' }, signal: AbortSignal.timeout(20000), redirect: 'error' }); }
       catch { entry.status = 'network error'; this.persistDiagnostics(); throw new AppError(502, 'Could not reach Metron. Try again shortly; saved comics remain available.'); }
       entry.status = response.status;
       this.observed.last_response = Date.now();
@@ -147,7 +150,8 @@ export class Metron {
       if (until > Date.now()) this.repo.statePut('blocked_until', until);
       if (response.status === 429) throw new AppError(429, 'Metron has asked us to pause. Please try again after the waiting period.', Math.max(1, Math.ceil((until - Date.now()) / 1000)));
       if ([401, 403].includes(response.status)) throw new AppError(502, 'Metron rejected the configured credentials. Check your API token and restart DangerRoom.');
-      if (response.status === 404) throw new AppError(404, 'No matching Metron comic or results page was found.');
+      if (response.status === 404) throw new AppError(404, 'No matching Metron comic or collection item was found.');
+      if(response.status===400)throw new AppError(502,'Metron rejected the submitted account data.');
       if (!response.ok) throw new AppError(502, 'Metron is temporarily unavailable. Please try again later.');
       let payload;
       try { payload = await response.json(); } catch { throw new AppError(502, 'Metron returned an unexpected response.'); }

@@ -52,7 +52,12 @@ export function openDatabase(directory) {
     CREATE TABLE IF NOT EXISTS subscriptions (series_id INTEGER PRIMARY KEY, metadata TEXT NOT NULL, subscribed_at TEXT NOT NULL);
     DROP TABLE IF EXISTS scan_captures;
     DELETE FROM cache WHERE key LIKE 'issue/?cover_hash=%';
-    PRAGMA user_version=8;`);
+    CREATE TABLE IF NOT EXISTS metron_integration_settings (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS metron_events (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, issue_id INTEGER NOT NULL,
+      payload TEXT NOT NULL, account TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', error TEXT,
+      created_at TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS metron_events_status ON metron_events(status,id);
+    PRAGMA user_version=9;`);
   return db;
 }
 export class Repository {
@@ -97,7 +102,7 @@ export class Repository {
       copies: this.db.prepare('SELECT * FROM copies WHERE issue_id=? ORDER BY added_at DESC,id').all(id),
       read: this.db.prepare('SELECT * FROM reads WHERE issue_id=?').get(id) || null };
   }
-  save(issue, edition, coverFile, { owned, read, rating, log_date }) {
+  save(issue, edition, coverFile, { owned, read, rating, log_date }, {integrate=true}={}) {
     if(log_date!==undefined)validateLogDate(log_date);
     if (rating !== undefined) validateRating(rating);
     const now = new Date().toISOString();
@@ -111,6 +116,7 @@ export class Repository {
         copyId = randomUUID();
         this.db.prepare('INSERT INTO copies VALUES (?,?,?,?)').run(copyId, issue.id, edition.key, now);
         this.db.prepare('DELETE FROM wants WHERE issue_id=? AND edition_key=?').run(issue.id, edition.key);
+        if(integrate)this.integrationEvent('inventory',issue.id,{});
       }
       if (rating !== undefined) this.writeRating(issue.id, rating, now);
       if (read || rating != null || log_date!==undefined) this.db.prepare('INSERT OR IGNORE INTO reads VALUES (?,?,?)').run(issue.id, edition.key, now);
@@ -192,9 +198,17 @@ export class Repository {
   removeWant(id, key) {
     this.db.prepare('DELETE FROM wants WHERE issue_id=? AND edition_key=?').run(id,key);
   }
+  integrationEvent(kind,id,payload) {
+    const row=this.db.prepare('SELECT payload FROM metron_integration_settings WHERE id=1').get();
+    const settings=row ? JSON.parse(row.payload) : {};
+    if(!settings[kind] || !settings.account)return;
+    this.db.prepare('INSERT INTO metron_events(kind,issue_id,payload,account,created_at) VALUES (?,?,?,?,?)')
+      .run(kind,id,JSON.stringify(payload),settings.account,new Date().toISOString());
+  }
   writeRating(id, rating, now) {
     if (rating === null) this.db.prepare('DELETE FROM issue_ratings WHERE issue_id=?').run(id);
     else this.db.prepare('INSERT INTO issue_ratings VALUES (?,?,?) ON CONFLICT(issue_id) DO UPDATE SET half_stars=excluded.half_stars,rated_at=excluded.rated_at').run(id, rating * 2, now);
+    if(rating!==null)this.integrationEvent('reviews',id,{rating});
   }
   setRating(id, rating, editionKey) {
     validateRating(rating);
@@ -213,6 +227,7 @@ export class Repository {
   writeLog(id,editionKey,readDate,now) {
     const entryId=randomUUID();
     this.db.prepare('INSERT INTO reading_log VALUES (?,?,?,?,?)').run(entryId,id,editionKey,readDate,now);
+    this.integrationEvent('journal',id,{date:readDate,entry_id:entryId});
     return entryId;
   }
   readingLog(month) {

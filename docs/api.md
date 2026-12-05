@@ -96,3 +96,20 @@ Search results now expose `series.series_type` for title badges. If the issue li
 
 
 `POST /api/issues/:id/refresh` bypasses cached Metron issue metadata and downloads saved-cover artwork again, then atomically replaces local metadata and cover references. Preserves copy IDs/dates, read status, ratings, logs, and black bags. Unmatched variants or failed downloads leave saved comic data unchanged. Available through authenticated mobile routes too.
+
+
+## Optional Metron account integration (server 1.3.0, schema 9)
+
+These management endpoints are available only through the web API, not `/mobile/api/`. They expose no provider credentials. Existing shared comic mutation endpoints, including mobile mutations, atomically enqueue only the enabled future events. See [Metron account integration](metron-account-integration.md).
+
+| Method and path | Behavior |
+| --- | --- |
+| `GET /api/metron/integration` | Local settings, configured status, delivery counts/latest 20 events, current manual job, and comparison report. No provider requests. |
+| `PATCH /api/metron/integration` | Partial `{inventory?:boolean,reviews?:boolean,journal?:boolean}`. Defaults off. Disabling cancels queued/failed events for that feature; enabling never backfills. Requires credentials to enable. Settings changes are blocked while a manual job runs. |
+| `POST /api/metron/integration/check` | `{confirmed:true}` acknowledges quota usage; returns 202 with a background job. Poll GET for progress. Compares all pages before publishing a report; an incomplete/failed check publishes no partial percentages. |
+| `POST /api/metron/integration/synchronize` | `{report_id,selected:["to-metron:42","to-dangerroom:73"]}` or `{report_id,all:true}`. Returns 202 and adds only selected missing issue memberships from the current report. Requires Inventory enabled. Imports preserve local history and suppress outbound echo. |
+| `POST /api/metron/integration/events/:id/retry` | Requeue a failed inventory/review event for the current credentials while that feature is enabled. Journal/uncertain events cannot be retried through this endpoint. |
+
+A report includes `id`, `checked_at`, `local_count`, `metron_count`, `shared`, `local_percent`, `metron_percent`, and `missing` entries (`key`, `direction`, `issue_id`, `label`, plus `collection_id` for imports). Percentages use distinct issue IDs; empty denominators yield 100. Manual jobs/report snapshots are process-local and reset on restart. Jobs include `status`, `type`, `progress`, per-item `errors`, and an optional overall `error`.
+
+`metron_integration_settings` stores the feature switches and a one-way credential fingerprint; it does not store raw credentials. `metron_events` stores kind, issue ID, event payload, fingerprint, timestamp, delivery status, and a sanitized error. Event insertion participates in the local mutation transaction. Pending inventory/review events survive restart; interrupted scrobbles become uncertain instead of being resent. A credential change resets the switches and cancels old pending deliveries.

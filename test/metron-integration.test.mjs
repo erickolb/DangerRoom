@@ -1,0 +1,211 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {once} from 'node:events';
+import {createApp} from '../src/server.mjs';
+import {MetronIntegration,metronRating} from '../src/metron-integration.mjs';
+
+const raw=id=>({id,series:{id:4,name:'Test Heroes',year_began:2024,volume:1},number:String(id),publisher:{id:1,name:'Test'},image:null,variants:[]});
+async function harness(t,{remote=[],fetchOverride,token='test-token'}={}){
+  const dir=await mkdtemp(join(tmpdir(),'dangerroom-integration-'));
+  const calls=[],items=new Map(remote.map(id=>[id,{id:id+1000,issue:raw(id),quantity:3,rating:2,is_read:true}]));
+  const app=createApp({dataDir:dir,integrationOptions:{autoProcess:false},metronOptions:{token,interval:0,fetchImpl:async(url,options)=>{
+    const path=new URL(url).pathname.slice(5)+new URL(url).search;
+    const data=options.body?JSON.parse(options.body):undefined;
+    calls.push({path,method:options.method,data,headers:options.headers});
+    const override=await fetchOverride?.({path,options,data,items});if(override)return override;
+    if(path==='collection/add/'){
+      if(!items.has(data.issue_id))items.set(data.issue_id,{id:data.issue_id+1000,issue:raw(data.issue_id),quantity:1,rating:null,is_read:false});
+      return Response.json(items.get(data.issue_id));
+    }
+    if(path==='collection/scrobble/')return Response.json({id:data.issue_id+1000,issue:raw(data.issue_id),is_read:true});
+    if(path.startsWith('collection/?')){
+      const page=Number(new URL(url).searchParams.get('page')),all=[...items.values()];
+      return Response.json({count:all.length,next:page*2<all.length?'https://metron.cloud/api/collection/?page='+String(page+1):null,results:all.slice((page-1)*2,page*2)});
+    }
+    if(/^collection\/\d+\/$/.test(path)){
+      const item=[...items.values()].find(item=>item.id===Number(path.split('/')[1]));
+      if(!item)return Response.json({}, {status:404});
+      if(options.method==='PATCH')item.rating=data.rating;
+      return Response.json(item);
+    }
+    const match=path.match(/^issue\/(\d+)\/$/);
+    if(match)return Response.json(raw(Number(match[1])));
+    throw Error('Unexpected mock path: '+path);
+  }}});
+  app.server.listen(0,'127.0.0.1');await once(app.server,'listening');
+  const base=`http://127.0.0.1:${app.server.address().port}`;
+  t.after(async()=>{await app.integration.close();await new Promise(resolve=>app.server.close(resolve));await rm(dir,{recursive:true,force:true});});
+  async function request(path,method='GET',data){
+    const response=await fetch(base+path,{method,headers:data?{'Content-Type':'application/json'}:{},body:data?JSON.stringify(data):undefined});
+    return {status:response.status,data:await response.json()};
+  }
+  const add=(id,extra={})=>request('/api/entries','POST',{issue_id:id,edition_key:'standard',owned:true,read:false,...extra});
+  async function drain(){while(app.repo.db.prepare("SELECT 1 FROM metron_events WHERE status='pending'").get())await app.integration.pump();}
+  async function finish(){await app.integration.work;return app.integration.state();}
+  return {...app,dir,base,calls,items,request,add,drain,finish};
+}
+
+test('settings default off, persist, and never backfill; all write paths emit only enabled future events',async t=>{
+  const h=await harness(t);
+  assert.deepEqual(h.integration.state().settings,{inventory:false,reviews:false,journal:false});
+  await h.add(1,{read:true,rating:4.5,log_date:'2026-11-01'});
+  assert.equal(h.repo.db.prepare('SELECT COUNT(*) n FROM metron_events').get().n,0);
+  assert.equal((await h.request('/api/metron/integration','PATCH',{reviews:'yes'})).status,400);
+  assert.equal((await h.request('/api/metron/integration','PATCH',{inventory:true,reviews:true,journal:true})).status,200);
+  assert.equal(h.calls.filter(c=>c.path.startsWith('collection/')).length,0);
+  await h.add(2,{rating:4.5,log_date:'2026-11-02'});
+  await h.request('/api/issues/1/rating','PATCH',{rating:.5,edition_key:'standard'});
+  await h.request('/api/issues/1/read','PATCH',{read:true,rating:3.5,edition_key:'standard',log_date:'2026-11-03'});
+  await h.request('/api/issues/1/reading-log','POST',{edition_key:'standard',log_date:'2026-11-04'});
+  const rows=h.repo.db.prepare('SELECT * FROM metron_events ORDER BY id').all();
+  assert.deepEqual(rows.map(row=>row.kind),['inventory','reviews','journal','reviews','reviews','journal','journal']);
+  assert.equal(h.repo.issue(2).user_rating,4.5);
+  await h.drain();
+  assert.equal(h.integration.state().counts.find(c=>c.status==='sent').count,7);
+  assert.deepEqual(h.calls.filter(c=>c.method==='PATCH').map(c=>c.data.rating),[4,1,3]);
+  assert.deepEqual(h.calls.filter(c=>c.path==='collection/scrobble/').map(c=>c.data),[
+    {issue_id:2,date_read:'2026-11-02T12:00:00Z'},{issue_id:1,date_read:'2026-11-03T12:00:00Z'},{issue_id:1,date_read:'2026-11-04T12:00:00Z'}]);
+  assert.equal(h.repo.issue(2).user_rating,4.5);
+  const restart=new MetronIntegration(h.repo,h.metron,h.covers,{autoProcess:false});
+  assert.deepEqual(restart.state().settings,{inventory:true,reviews:true,journal:true});
+  assert.equal(restart.state().counts.find(c=>c.status==='sent').count,7);
+  assert.deepEqual([.5,1,1.5,2.5,3.5,4.5,5].map(metronRating),[1,1,1,2,3,4,5]);
+});
+
+test('toggles operate independently; rating and scrobble never send each other’s fields',async t=>{
+  const h=await harness(t);
+  h.integration.update({reviews:true});
+  await h.add(1,{rating:4.5,log_date:'2026-11-01'});await h.drain();
+  assert.deepEqual(h.calls.filter(c=>c.path.startsWith('collection/')).map(c=>[c.path,c.data]),[
+    ['collection/add/',{issue_id:1}],['collection/1001/',{rating:4}]]);
+  h.integration.update({reviews:false,journal:true});
+  await h.add(2,{rating:2.5,log_date:'2026-11-02'});await h.drain();
+  assert.deepEqual(h.calls.filter(c=>c.path==='collection/scrobble/').map(c=>c.data),[{issue_id:2,date_read:'2026-11-02T12:00:00Z'}]);
+  await h.request('/api/issues/1/read','PATCH',{read:true,edition_key:'standard'});
+  assert.equal(h.repo.db.prepare('SELECT COUNT(*) n FROM metron_events').get().n,2);
+});
+
+test('outbox commits atomically with local saves and disabling does not later replay events',async t=>{
+  const h=await harness(t);h.integration.update({inventory:true,reviews:true,journal:true});
+  await h.add(1);
+  h.repo.db.exec("CREATE TRIGGER fail_metron_event BEFORE INSERT ON metron_events BEGIN SELECT RAISE(ABORT,'test rollback'); END;");
+  assert.equal((await h.add(2)).status,500);
+  assert.equal(h.repo.issue(2),null);
+  assert.equal((await h.request('/api/issues/1/rating','PATCH',{rating:4,edition_key:'standard'})).status,500);
+  assert.equal(h.repo.issue(1).user_rating,null);
+  h.repo.db.exec('DROP TRIGGER fail_metron_event');
+  h.integration.update({inventory:false});h.integration.update({inventory:true});
+  await h.integration.pump();
+  assert.equal(h.calls.filter(c=>c.path==='collection/add/').length,0);
+  assert.equal(h.integration.state().events[0].status,'cancelled');
+});
+
+test('paginated inventory comparison uses distinct issue membership and selective synchronization adds both directions without echo or history',async t=>{
+  const h=await harness(t,{remote:[1,3,4]});
+  await h.add(1);await h.add(1);await h.add(2);
+  h.integration.update({inventory:true,reviews:true,journal:true});
+  assert.equal((await h.request('/api/metron/integration/check','POST',{confirmed:false})).status,400);
+  assert.equal((await h.request('/api/metron/integration/check','POST',{confirmed:true})).status,202);
+  let state=await h.finish();
+  assert.equal(state.report.local_count,2);assert.equal(state.report.metron_count,3);assert.equal(state.report.shared,1);
+  assert.equal(state.report.local_percent,50);assert.ok(Math.abs(state.report.metron_percent-100/3)<.001);
+  assert.deepEqual(state.report.missing.map(row=>row.key),['to-dangerroom:3','to-dangerroom:4','to-metron:2']);
+  assert.equal((await h.request('/api/metron/integration/synchronize','POST',{report_id:'stale',selected:['to-metron:2']})).status,409);
+  assert.equal((await h.request('/api/metron/integration/synchronize','POST',{report_id:state.report.id,selected:['to-metron:999']})).status,400);
+  const sync=await h.request('/api/metron/integration/synchronize','POST',{report_id:state.report.id,selected:['to-metron:2','to-dangerroom:3']});
+  assert.equal(sync.status,202);state=await h.finish();
+  assert.deepEqual(state.job.errors,[]);
+  assert.equal(h.repo.collection('owned').length,4); // 2 copies of 1 plus 2 and imported 3
+  assert.equal(h.repo.issueStatus(3).owned,true);assert.equal(h.repo.issueStatus(4).owned,false);
+  assert.equal(h.repo.issue(3).read,null);assert.equal(h.repo.issue(3).user_rating,null);assert.equal(h.repo.issueLog(3).length,0);
+  assert.equal(h.items.has(2),true);assert.equal(h.items.get(1).quantity,3);assert.equal(h.items.get(1).rating,2);
+  assert.equal(h.repo.db.prepare('SELECT COUNT(*) n FROM metron_events').get().n,0);
+  assert.equal(state.report.local_percent,100);assert.equal(state.report.metron_percent,75);
+  assert.deepEqual(state.report.missing.map(row=>row.key),['to-dangerroom:4']);
+});
+
+test('empty inventories report 100%, provider failure never produces a partial comparison',async t=>{
+  let fail=false;
+  const h=await harness(t,{fetchOverride:({path})=>fail&&path==='collection/?page=1'?new Response('',{status:503}):undefined});
+  h.integration.update({inventory:true});h.integration.check(true);let state=await h.finish();
+  assert.equal(state.report.local_percent,100);assert.equal(state.report.metron_percent,100);
+  fail=true;h.integration.check(true);state=await h.finish();
+  assert.equal(state.report,null);assert.equal(state.job.status,'failed');
+});
+
+test('failed synchronization preserves local changes and uncertain scrobbles are never replayed',async t=>{
+  let fail=true;
+  const h=await harness(t,{fetchOverride:({path})=>{if(fail&&path.startsWith('collection/'))throw Error('connection lost');}});
+  h.integration.update({inventory:true,journal:true});
+  assert.equal((await h.add(1,{log_date:'2026-11-01'})).status,201);await h.drain();
+  let events=h.integration.state().events;
+  assert.equal(events.find(e=>e.kind==='inventory').status,'failed');
+  assert.equal(events.find(e=>e.kind==='journal').status,'uncertain');
+  assert.equal(h.repo.issueLog(1).length,1);assert.equal(h.repo.issueStatus(1).owned,true);
+  const uncertain=events.find(e=>e.kind==='journal');
+  assert.equal((await h.request(`/api/metron/integration/events/${uncertain.id}/retry`,'POST')).status,409);
+  fail=false;
+  const inventory=events.find(e=>e.kind==='inventory');h.integration.retry(inventory.id);await h.drain();
+  assert.equal(h.calls.filter(c=>c.path==='collection/scrobble/').length,1);
+  assert.equal(h.integration.state().events.find(e=>e.kind==='inventory').status,'sent');
+});
+
+test('provider pause prevents outbound requests; credential changes disable integration and cancel old events',async t=>{
+  const h=await harness(t);h.integration.update({inventory:true});await h.add(1);
+  h.repo.statePut('blocked_until',Date.now()+60000);await h.integration.pump();
+  assert.equal(h.calls.filter(c=>c.path.startsWith('collection/')).length,0);
+  const next=new MetronIntegration(h.repo,{accountKey:'different-token'},h.covers,{autoProcess:false});
+  assert.deepEqual(next.state().settings,{inventory:false,reviews:false,journal:false});
+  assert.equal(h.repo.db.prepare('SELECT status FROM metron_events').get().status,'cancelled');
+});
+
+test('missing credentials cannot enable integration and the mobile API cannot manage integration',async t=>{
+  const h=await harness(t,{token:''});
+  assert.equal((await h.request('/api/metron/integration','PATCH',{inventory:true})).status,409);
+  const device=h.devices.add('Integration test');
+  const response=await fetch(h.base+'/mobile/api/metron/integration',{headers:{'X-Device-Id':device.deviceId,Authorization:`Bearer ${device.token}`}});
+  assert.equal(response.status,403);
+});
+
+
+test('restart recovery resumes safe pending events but never replays a sending journal entry',async t=>{
+  const h=await harness(t);h.integration.update({inventory:true,journal:true});
+  await h.add(1,{log_date:'2026-11-01'});
+  h.repo.db.prepare("UPDATE metron_events SET status='sending' WHERE kind='journal'").run();
+  const restarted=new MetronIntegration(h.repo,h.metron,h.covers,{autoProcess:false});
+  assert.equal(restarted.state().events.find(row=>row.kind==='journal').status,'uncertain');
+  await restarted.pump();
+  assert.equal(restarted.state().events.find(row=>row.kind==='inventory').status,'sent');
+  assert.equal(h.calls.filter(row=>row.path==='collection/scrobble/').length,0);
+});
+
+test('partial synchronization reports failures and leaves failed/unprocessed items available',async t=>{
+  const h=await harness(t,{remote:[1,2,3],fetchOverride:({path})=>path==='collection/1002/'?new Response('',{status:503}):undefined});
+  h.integration.update({inventory:true});h.integration.check(true);let state=await h.finish();
+  const id=state.report.id;
+  h.integration.synchronize({report_id:id,all:true});state=await h.finish();
+  assert.equal(h.repo.issueStatus(1).owned,true);assert.equal(h.repo.issueStatus(2).owned,false);assert.equal(h.repo.issueStatus(3).owned,false);
+  assert.equal(state.job.errors.length,1);assert.equal(state.job.errors[0].key,'to-dangerroom:2');
+  assert.deepEqual(state.report.missing.map(row=>row.key),['to-dangerroom:2','to-dangerroom:3']);
+  assert.equal(h.calls.filter(row=>row.path==='collection/1003/').length,0);
+});
+
+test('incomplete provider pagination cannot publish misleading synchronization percentages',async t=>{
+  const h=await harness(t,{fetchOverride:({path})=>path==='collection/?page=1'?Response.json({count:2,next:null,results:[]}):undefined});
+  h.integration.update({inventory:true});h.integration.check(true);const state=await h.finish();
+  assert.equal(state.report,null);assert.equal(state.job.status,'failed');assert.match(state.job.error,/incomplete inventory/);
+});
+
+test('a changed remote entry is not imported and already-owned incoming issues do not add copies',async t=>{
+  const h=await harness(t,{remote:[2,3]});h.integration.update({inventory:true});h.integration.check(true);let state=await h.finish();
+  // A new local addition and remote deletion occur after the checked snapshot.
+  await h.add(2);h.integration.update({inventory:false});h.integration.update({inventory:true});
+  h.integration.check(true);state=await h.finish();
+  h.items.delete(3);
+  h.integration.synchronize({report_id:state.report.id,all:true});state=await h.finish();
+  assert.equal(h.repo.collection('owned').length,1);assert.equal(h.repo.issue(3),null);
+  assert.equal(state.job.errors[0].key,'to-dangerroom:3');
+});

@@ -1,0 +1,158 @@
+import {randomUUID} from 'node:crypto';
+import {AppError,positiveId} from './errors.mjs';
+
+const kinds=['inventory','reviews','journal'];
+const title=issue=>`${issue.series?.name||issue.series_name||'Issue'}${issue.series?.year_began ? ` (${issue.series.year_began})` : ''} #${issue.number ?? issue.id}`;
+export const metronRating=rating=>Math.max(1,Math.min(5,Math.floor(rating)));
+
+export class MetronIntegration {
+  constructor(repo,metron,covers,{autoProcess=true}={}) {
+    this.repo=repo;this.db=repo.db;this.metron=metron;this.covers=covers;this.autoProcess=autoProcess;
+    this.account=metron.accountKey||'';this.stopped=false;this.work=null;this.job=null;this.report=null;
+    const saved=this.db.prepare('SELECT payload FROM metron_integration_settings WHERE id=1').get();
+    this.settings=saved ? JSON.parse(saved.payload) : {};
+    if(this.settings.account!==this.account)this.settings={account:this.account,inventory:false,reviews:false,journal:false};
+    this.persist();
+    // A scrobble interrupted during a request may already have reached Metron. Never replay it.
+    this.db.prepare("UPDATE metron_events SET status=CASE WHEN kind='journal' THEN 'uncertain' ELSE 'pending' END,error='Interrupted during a Metron request.' WHERE status='sending'").run();
+    this.db.prepare("UPDATE metron_events SET status='cancelled',error='Account or integration setting changed.' WHERE status='pending' AND (account!=? OR kind NOT IN (SELECT key FROM json_each(?) WHERE value=1))")
+      .run(this.account,JSON.stringify(this.settings));
+  }
+  persist(){this.db.prepare('INSERT OR REPLACE INTO metron_integration_settings VALUES (1,?)').run(JSON.stringify(this.settings));}
+  state(){
+    return {configured:Boolean(this.account),settings:Object.fromEntries(kinds.map(k=>[k,Boolean(this.settings[k])])),
+      counts:this.db.prepare('SELECT status,COUNT(*) AS count FROM metron_events WHERE account=? GROUP BY status').all(this.account),
+      events:this.db.prepare("SELECT id,kind,issue_id,status,error,created_at FROM metron_events WHERE account=? ORDER BY id DESC LIMIT 20").all(this.account),
+      job:this.job,report:this.report};
+  }
+  update(data){
+    if(Object.keys(data).length===0||Object.keys(data).some(k=>!kinds.includes(k)||typeof data[k]!=='boolean'))throw new AppError(400,'Send true or false for inventory, reviews, or journal.');
+    if(!this.account&&Object.values(data).some(Boolean))throw new AppError(409,'Configure a Metron API token and restart DangerRoom first.');
+    if(this.job?.status==='running')throw new AppError(409,'Wait for the inventory operation to finish before changing integrations.');
+    Object.assign(this.settings,data);this.persist();
+    for(const kind of kinds)if(!this.settings[kind])this.db.prepare("UPDATE metron_events SET status='cancelled',error='Integration disabled.' WHERE kind=? AND account=? AND status IN ('pending','failed')").run(kind,this.account);
+    if(!this.settings.inventory)this.report=null;
+    return this.state();
+  }
+  start(){if(this.autoProcess)this.timer=setInterval(()=>{void this.pump();},1000).unref();}
+  close(){this.stopped=true;clearInterval(this.timer);return this.work||Promise.resolve();}
+  async pump(){
+    if(this.stopped||this.work||this.job?.status==='running'||this.repo.stateGet('blocked_until')>Date.now())return;
+    const row=this.db.prepare("SELECT * FROM metron_events WHERE status='pending' AND account=? ORDER BY id LIMIT 1").get(this.account);
+    if(!row)return;
+    if(!this.settings[row.kind]){this.db.prepare("UPDATE metron_events SET status='cancelled' WHERE id=?").run(row.id);return;}
+    this.work=this.deliver(row);
+    try{await this.work;}finally{this.work=null;}
+  }
+  async add(id){
+    const item=await this.metron.request('collection/add/',{method:'POST',body:{issue_id:id}});
+    if(!Number.isSafeInteger(item?.id)||item.id<1||item.issue?.id!==id)throw new AppError(502,'Metron returned an unexpected collection item.');
+    return item;
+  }
+  async deliver(row){
+    this.db.prepare("UPDATE metron_events SET status='sending',error=NULL WHERE id=?").run(row.id);
+    try{
+      const data=JSON.parse(row.payload);
+      if(row.kind==='inventory')await this.add(row.issue_id);
+      if(row.kind==='reviews'){
+        const item=await this.add(row.issue_id);
+        await this.metron.request(`collection/${item.id}/`,{method:'PATCH',body:{rating:metronRating(data.rating)}});
+      }
+      if(row.kind==='journal')await this.metron.request('collection/scrobble/',{method:'POST',body:{issue_id:row.issue_id,date_read:`${data.date}T12:00:00Z`}});
+      this.db.prepare("UPDATE metron_events SET status='sent',error=NULL WHERE id=?").run(row.id);
+    }catch(error){
+      // No automatic retries after a request failure, especially for non-idempotent scrobbles.
+      const status=row.kind==='journal' && ![400,401,403,404,429].includes(error.status) ? 'uncertain' : 'failed';
+      this.db.prepare('UPDATE metron_events SET status=?,error=? WHERE id=?').run(status,error.status ? error.message : 'Metron synchronization failed; local data is saved.',row.id);
+    }
+  }
+  retry(id){
+    id=positiveId(id,'Event');
+    const row=this.db.prepare("SELECT * FROM metron_events WHERE id=? AND account=? AND status='failed'").get(id,this.account);
+    if(!row||row.kind==='journal'||!this.settings[row.kind])throw new AppError(409,'Only failed inventory and review events with integration enabled can be retried.');
+    this.db.prepare("UPDATE metron_events SET status='pending',error=NULL WHERE id=?").run(id);return this.state();
+  }
+  requireInventory(){if(!this.settings.inventory||!this.account)throw new AppError(409,'Enable inventory integration first.');}
+  async remoteInventory(){
+    const rows=new Map();let expected=null;
+    for(let page=1;page<=10000;page++){
+      if(this.stopped)throw new AppError(503,'Server stopped before the inventory check finished. Run a new check after restart.');
+      const data=await this.metron.get(`collection/?page=${page}`,0,true);
+      if(!Number.isSafeInteger(data.count)||data.count<0||(expected!==null&&expected!==data.count))throw new AppError(502,'Metron inventory changed during the check. Run Check Synchronization again.');
+      expected=data.count;
+      if(!Array.isArray(data.results))throw new AppError(502,'Metron returned an invalid inventory page.');
+      for(const item of data.results){
+        const id=positiveId(item.issue?.id);positiveId(item.id,'Collection item');
+        if(rows.has(id))throw new AppError(502,'Metron inventory changed during the check. Run Check Synchronization again.');
+        rows.set(id,item);
+      }
+      this.job.progress=`Checked ${rows.size} Metron inventory issues (page ${page}).`;
+      if(!data.next){if(rows.size!==expected)throw new AppError(502,'Metron returned an incomplete inventory. Run Check Synchronization again.');return rows;}
+    }
+    throw new AppError(502,'Metron inventory has too many pages.');
+  }
+  makeReport(remote){
+    const local=new Map(this.repo.collection('owned').map(row=>[row.issue.id,row.issue]));
+    const shared=[...local.keys()].filter(id=>remote.has(id)).length;
+    const missing=[...[...local].filter(([id])=>!remote.has(id)).map(([id,issue])=>({key:`to-metron:${id}`,direction:'to-metron',issue_id:id,label:title(issue)})),
+      ...[...remote].filter(([id])=>!local.has(id)).map(([id,item])=>({key:`to-dangerroom:${id}`,direction:'to-dangerroom',issue_id:id,collection_id:item.id,label:title(item.issue)}))];
+    missing.sort((a,b)=>a.direction.localeCompare(b.direction)||a.label.localeCompare(b.label,undefined,{numeric:true}));
+    this.report={id:randomUUID(),checked_at:new Date().toISOString(),local_count:local.size,metron_count:remote.size,shared,
+      metron_percent:remote.size ? shared/remote.size*100 : 100,local_percent:local.size ? shared/local.size*100 : 100,missing};
+    this.remote=remote;return this.report;
+  }
+  launch(type,operation){
+    this.requireInventory();
+    if(this.job?.status==='running'||this.work)throw new AppError(409,'A Metron operation is already running. Try again shortly.');
+    this.job={id:randomUUID(),type,status:'running',progress:'Starting…',errors:[]};
+    this.work=(async()=>{
+      try{await operation();this.job.status='complete';}catch(error){this.job.status='failed';this.job.error=error.status ? error.message : 'Metron inventory operation failed. Run the check again.';}
+      finally{this.work=null;}
+    })();
+    return this.state();
+  }
+  check(confirmed){
+    if(confirmed!==true)throw new AppError(400,'Confirm the API-intensive inventory check.');
+    return this.launch('check',async()=>{this.report=null;this.makeReport(await this.remoteInventory());this.job.progress='Inventory check complete.';});
+  }
+  synchronize(data){
+    this.requireInventory();
+    if(!this.report||data.report_id!==this.report.id)throw new AppError(409,'Run Check Synchronization again before synchronizing.');
+    if(data.all!==true&&(!Array.isArray(data.selected)||!data.selected.length||data.selected.length>20000||data.selected.some(key=>typeof key!=='string')))throw new AppError(400,'Select one or more inventory entries.');
+    const keys=new Set(data.all===true ? this.report.missing.map(row=>row.key) : data.selected),rows=this.report.missing.filter(row=>keys.has(row.key));
+    if(!rows.length)throw new AppError(400,'Select one or more inventory entries.');
+    if(rows.length!==keys.size)throw new AppError(400,'Choose only entries from the current inventory check.');
+    return this.launch('synchronize',async()=>{
+      let completed=0;
+      for(const row of rows){
+        if(this.stopped)throw new AppError(503,'Server stopped before synchronization finished. Run a new inventory check after restart.');
+        this.job.progress=`Synchronizing ${++completed} of ${rows.length}: ${row.label}`;
+        try{
+          if(row.direction==='to-metron'){
+            if(!this.repo.issueStatus(row.issue_id).owned)throw new AppError(409,'No longer owned in DangerRoom; skipped.');
+            this.remote.set(row.issue_id,await this.add(row.issue_id));
+          }else{
+            // Revalidate a selected remote entry before importing a potentially stale check.
+            const item=await this.metron.get(`collection/${row.collection_id}/`,0,true);
+            if(item.issue?.id!==row.issue_id)throw new AppError(409,'Metron inventory entry changed; run a new check.');
+            if(!this.repo.issueStatus(row.issue_id).owned){
+              const local=this.repo.issue(row.issue_id);
+              let edition=local?.editions.find(e=>e.key==='standard');
+              const issue=edition ? local : await this.metron.issue(row.issue_id);
+              edition=edition||issue.editions.find(e=>e.key==='standard');
+              if(!edition)throw new AppError(502,'Metron returned no standard cover.');
+              const file=edition.cover_file||await this.covers.save(edition.source_image);
+              const {editions,copies,read,saved_at,user_rating,reading_log_count,subscribed,...metadata}=issue;
+              this.repo.save(metadata,edition,file,{owned:true,read:false},{integrate:false});
+            }
+          }
+        }catch(error){
+          this.job.errors.push({key:row.key,label:row.label,error:error.status ? error.message : 'Synchronization failed; run a new check before retrying.'});
+          if([429,502,503].includes(error.status)||this.repo.stateGet('blocked_until')>Date.now()){this.job.progress='Stopped after a provider pause or request failure. Unprocessed entries remain in the report for a later synchronization.';break;}
+        }
+      }
+      this.makeReport(this.remote);
+      if(!this.job.errors.length)this.job.progress='Selected inventory entries synchronized.';
+    });
+  }
+}

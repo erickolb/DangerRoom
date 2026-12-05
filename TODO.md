@@ -2,9 +2,9 @@
 
 - [x] Persist sort type setting on My Collection page.
 - [x] Reading journal post to social media — monthly image exports, per-image alt text, and native sharing; see [sharing guide](docs/reading-journal-sharing.md).
-- [ ] Add optional integration with Metron’s inventory.
-- [ ] Add optional integration with Metron’s reviews.
-- [ ] Add optional integration with Metron’s reading journal.
+- [x] Add optional integration with Metron’s inventory — future additions and selective two-way inventory reconciliation; see [integration guide](docs/metron-account-integration.md).
+- [x] Add optional integration with Metron’s reviews — future ratings, rounded down for Metron while preserving local half stars.
+- [x] Add optional integration with Metron’s reading journal — future journal entries scrobbled independently of inventory and reviews.
 
 - [x] Review project docs.
 - [x] Subscriptions and upcoming releases.

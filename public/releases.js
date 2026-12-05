@@ -1,5 +1,8 @@
 // Newest first; source for the app version and visible changelog.
 export const releases = [{
+  version: '1.3.0', date: '2026-12-04', title: 'Optional Metron account integration',
+  changes: ['Replace the footer diagnostics link with Metron Control Panel. Independently enable future inventory additions, ratings, and reading journal scrobbles; all integrations default off.', 'Check both inventories with confirmation, view synchronization percentages and text-only differences, and synchronize selected issues in either direction. Existing inventory is untouched unless explicitly selected.', 'Metron ratings round down to whole stars, with a minimum of 1; local half-star ratings remain unchanged. Background delivery preserves local saves and avoids automatic replay of uncertain readings.', 'Server/web feature update only. Android Hardlight remains 1.3.2; iOS remains 1.3.1. Settings and events are added automatically in SQLite schema 9. Use the general container update guide; no additional configuration is needed when a Metron token is already configured.'],
+}, {
   version: '1.2.5', date: '2026-12-04', title: 'Remember collection sorting',
   changes: ['Remember the My Collection sort choice on each browser/device across navigation and restarts, including Read and Rated Comics and Unread Comics.', 'Server-only incremental update; Android Hardlight remains 1.3.2 and iOS remains 1.3.1. No migration or special update steps.'],
 }, {
