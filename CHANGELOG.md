@@ -1,5 +1,11 @@
 # Changelog
 
+## DangerRoom 1.3.6 · 2026-12-05
+
+- Exclude unowned local-only read/rated comics from review synchronization differences and the DangerRoom-to-Metron denominator. Its percentage now measures only owned read/rated comics eligible to export.
+- Use separate directional match counts so matching unowned reviews already on Metron do not inflate the owned local percentage. Keep Metron-side comparison and inbound review synchronization available. Local ratings and reading history are unchanged.
+- Server/web-only incremental fix; Android Hardlight remains 1.3.2 and iOS remains 1.3.1. Run a fresh review check after updating. No migration or special deployment steps; follow the [container update guide](docs/updating.md).
+
 ## DangerRoom 1.3.5 · 2026-12-05
 
 - Keep ratings for comics outside **My Collection** local. Automatic ratings enqueue only for owned issues. Pending exports are cancelled if the last owned copy is removed before delivery; retries and every paced write recheck current ownership.

@@ -389,7 +389,7 @@ test('ownership is checked again after provider pacing before the rating can cre
 test('manual review export is unavailable for unowned comics but inbound review synchronization still works',async t=>{
   const h=await harness(t,{remote:[2]});await h.add(1,{owned:false,read:true,rating:4.5});await h.add(2,{owned:false,read:true,rating:4});
   h.integration.update({reviews:true});h.integration.checkReviews(true);let state=await h.finish();
-  assert.deepEqual(state.review_report.missing.find(r=>r.issue_id===1).directions,[]);
+  assert.equal(state.review_report.missing.some(r=>r.issue_id===1),false);
   assert.deepEqual(state.review_report.missing.find(r=>r.issue_id===2).directions,['to-dangerroom']);
   const invalid=await h.request('/api/metron/integration/reviews/synchronize','POST',{report_id:state.review_report.id,selected:['review:1'],directions:{'review:1':'to-metron'}});assert.equal(invalid.status,400);
   h.integration.synchronizeReviews({report_id:state.review_report.id,selected:['review:2'],directions:{'review:2':'to-dangerroom'}});state=await h.finish();
@@ -403,4 +403,23 @@ test('manual rating exports recheck ownership when the checked comic is subseque
   h.integration.synchronizeReviews({report_id:state.review_report.id,selected:['review:1'],directions:{'review:1':'to-metron'}});state=await h.finish();
   assert.equal(state.job.errors.length,1);assert.match(state.job.errors[0].error,/My Collection/);
   assert.equal(h.calls.filter(c=>c.method!=='GET'&&c.path.startsWith('collection/')).length,0);
+});
+
+
+test('unowned local-only ratings and readings do not lower the owned-review synchronization percentage',async t=>{
+  const h=await harness(t,{remote:[1]});h.items.get(1).rating=4;
+  await h.add(1,{rating:4.5});await h.add(2,{owned:false,read:true,rating:3.5});await h.add(3,{owned:false,read:true});
+  h.integration.update({reviews:true});h.integration.checkReviews(true);const state=await h.finish();
+  assert.equal(state.review_report.local_count,1);assert.equal(state.review_report.local_shared,1);assert.equal(state.review_report.local_percent,100);
+  assert.equal(state.review_report.metron_count,1);assert.equal(state.review_report.metron_percent,100);assert.deepEqual(state.review_report.missing,[]);
+  assert.equal(h.repo.issue(2).user_rating,3.5);assert.ok(h.repo.issue(3).read);
+});
+
+test('Metron matches and inbound differences retain their own numerator without inflating the owned local percentage',async t=>{
+  const h=await harness(t,{remote:[1,2,4]});h.items.get(1).rating=4;
+  await h.add(1,{rating:4.5});await h.add(2,{owned:false,read:true,rating:2});await h.add(3,{owned:false,read:true,rating:5});
+  h.integration.update({reviews:true});h.integration.checkReviews(true);const state=await h.finish(),report=state.review_report;
+  assert.equal(report.local_count,1);assert.equal(report.local_shared,1);assert.equal(report.local_percent,100);
+  assert.equal(report.metron_count,3);assert.equal(report.metron_shared,2);assert.ok(Math.abs(report.metron_percent-200/3)<.001);
+  assert.deepEqual(report.missing.map(row=>row.issue_id),[4]);assert.deepEqual(report.missing[0].directions,['to-dangerroom']);
 });

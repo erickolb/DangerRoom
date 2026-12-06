@@ -137,3 +137,8 @@ Review reports use the inventory report's counts/percentages and `missing` array
 ### Rating export ownership (server 1.3.5)
 
 Automatic review events are recorded only if the issue has at least one owned copy at the time of the local rating change. Delivery, manual retry, and each paced provider write verify current ownership; pending automatic exports for issues no longer owned become `cancelled` without creating/updating a Metron collection item. Manual review reports omit `to-metron` from unowned rows' `directions` and explain the ownership requirement in `note`. Rows with no directions remain informational and are not selectable. Existing remote records, local ratings, inbound imports, and journal synchronization are unchanged.
+
+
+### Owned review comparison totals (server 1.3.6)
+
+Review `local_count`, `local_shared`, and `local_percent` measure only owned read/rated DangerRoom issues. Unowned local-only reviews are omitted from `missing`. `metron_shared` counts Metron read/rated issues matching existing local reviews, including unowned ones; `metron_percent` uses that independent numerator. The legacy `shared` field remains an alias for `local_shared`. Remote-only reviews and conflicting remote reviews still support inbound synchronization. Run a new check after updating to replace any previous snapshot.

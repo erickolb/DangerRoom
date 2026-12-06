@@ -1,5 +1,8 @@
 // Newest first; source for the app version and visible changelog.
 export const releases = [{
+  version: '1.3.6', date: '2026-12-05', title: 'Exclude unowned reviews from local synchronization totals',
+  changes: ['Count only owned read/rated comics in the DangerRoom-to-Metron review comparison. Unowned local-only reviews no longer appear as differences or lower its percentage.', 'Keep Metron-side matches and inbound review differences accurate with separate directional match counts. Preserve local ratings and reading history.', 'Server/web-only incremental fix. Android Hardlight remains 1.3.2; iOS remains 1.3.1. Run a fresh review synchronization check after updating.'],
+}, {
   version: '1.3.5', date: '2026-12-05', title: 'Keep unowned ratings local',
   changes: ['Require My Collection ownership for automatic and manual rating exports to Metron. Skip pending exports if the last owned copy was removed, and recheck ownership immediately before each paced write.', 'Explain unavailable exports in review differences and exclude them from Check all. Preserve local ratings, inbound review synchronization, existing Metron entries, and reading-journal behavior.', 'Server-only incremental update. Android Hardlight remains 1.3.2; iOS remains 1.3.1. No migration or special update steps.'],
 }, {

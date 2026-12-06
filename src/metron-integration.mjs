@@ -163,11 +163,13 @@ export class MetronIntegration {
     return {read:Boolean(item?.is_read),rating};
   }
   makeReviewReport(remote){
-    const local=this.localReviews(),remoteRead=new Map([...remote].filter(([,item])=>item.is_read||item.rating!=null));
-    const ids=new Set([...local.keys(),...remoteRead.keys()]);let shared=0;const missing=[];
+    const allLocal=this.localReviews();
+    const local=new Map([...allLocal].filter(([id])=>this.repo.issueStatus(id).owned));
+    const remoteRead=new Map([...remote].filter(([,item])=>item.is_read||item.rating!=null));
+    const ids=new Set([...local.keys(),...remoteRead.keys()]);let shared=0,metronShared=0;const missing=[];
     for(const id of ids){
-      const l=local.get(id),r=remote.get(id),rv=this.reviewValue(r),lv={read:l?.read||false,rating:l?.rating??null};
-      if(l&&remoteRead.has(id)&&lv.read===rv.read&&(lv.rating===null?null:metronRating(lv.rating))===rv.rating){shared++;continue;}
+      const l=allLocal.get(id),r=remote.get(id),rv=this.reviewValue(r),lv={read:l?.read||false,rating:l?.rating??null};
+      if(l&&remoteRead.has(id)&&lv.read===rv.read&&(lv.rating===null?null:metronRating(lv.rating))===rv.rating){metronShared++;if(local.has(id))shared++;continue;}
       const directions=[];
       // Metron exposes a rating patch and an additive read scrobble, but no unread operation.
       const owned=this.repo.issueStatus(id).owned;
@@ -178,8 +180,8 @@ export class MetronIntegration {
     }
     missing.sort((a,b)=>a.label.localeCompare(b.label,undefined,{numeric:true}));
     this.reviewRemote=remote;
-    this.reviewReport={id:randomUUID(),checked_at:new Date().toISOString(),local_count:local.size,metron_count:remoteRead.size,shared,
-      local_percent:local.size?shared/local.size*100:100,metron_percent:remoteRead.size?shared/remoteRead.size*100:100,missing};
+    this.reviewReport={id:randomUUID(),checked_at:new Date().toISOString(),local_count:local.size,metron_count:remoteRead.size,shared,local_shared:shared,metron_shared:metronShared,
+      local_percent:local.size?shared/local.size*100:100,metron_percent:remoteRead.size?metronShared/remoteRead.size*100:100,missing};
     return this.reviewReport;
   }
   checkReviews(confirmed){
