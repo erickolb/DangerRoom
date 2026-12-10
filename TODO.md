@@ -1,6 +1,6 @@
 # TODO
 
-- [ ] When adding a comic to the collection while a different variant is on the wish list, prompt the user whether to keep or remove the wish-listed variant.
+- [x] When adding a comic to the collection while a different variant is on the wish list, prompt the user whether to keep or remove the wish-listed variant.
 - [x] Persist sort type setting on My Collection page.
 - [x] Reading journal post to social media — monthly image exports, per-image alt text, and native sharing; see [sharing guide](docs/reading-journal-sharing.md).
 - [x] Add optional integration with Metron’s inventory — future additions and selective two-way inventory reconciliation; see [integration guide](docs/metron-account-integration.md).

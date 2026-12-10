@@ -33,7 +33,7 @@ test('retired capture routes and assets return 404 and the mobile menu includes 
     const device=instance.devices.add('Upgraded Hardlight');
     const headers={'X-Device-Id':device.deviceId,Authorization:`Bearer ${device.token}`};
     const origin=`http://127.0.0.1:${instance.server.address().port}`;
-    for(const file of ['upc-scanner.js','barcode.svg']) {
+    for(const file of ['upc-scanner.js','barcode.svg','wanted-variants.js']) {
       assert.equal((await fetch(`${origin}/${file}`)).status,200);
       assert.equal((await fetch(`${origin}/mobile/${file}`,{headers})).status,200);
       assert.equal((await fetch(`${origin}/mobile/${file}`)).status,401);

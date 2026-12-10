@@ -1,5 +1,8 @@
 // Newest first; source for the app version and visible changelog.
 export const releases = [{
+  version: '1.3.7', date: '2026-12-10', title: 'Choose whether to keep wanted variants',
+  changes: ['After adding a comic, choose whether to keep or remove other covers of the same issue from the Want List. Dismissing the prompt keeps them. The newly owned cover retains its existing automatic Want List removal.', 'Shared web and Hardlight interface update. Android Hardlight remains 1.3.2; iOS remains 1.3.1. No migration or special update steps.'],
+}, {
   version: '1.3.6', date: '2026-12-05', title: 'Exclude unowned reviews from local synchronization totals',
   changes: ['Count only owned read/rated comics in the DangerRoom-to-Metron review comparison. Unowned local-only reviews no longer appear as differences or lower its percentage.', 'Keep Metron-side matches and inbound review differences accurate with separate directional match counts. Preserve local ratings and reading history.', 'Server/web-only incremental fix. Android Hardlight remains 1.3.2; iOS remains 1.3.1. Run a fresh review synchronization check after updating.'],
 }, {

@@ -1,3 +1,4 @@
+import {resolveOtherWants} from './wanted-variants.js';
 import {subscriptionButton,bindSubscriptionButtons} from './subscriptions.js';
 import { changeRead } from './reading-log.js';
 const icons = { owned:'box-add', wanted:'shopping-list', read:'book-check', extra:'duplicate', black_bag:'black-bag' };
@@ -45,6 +46,7 @@ export function bindToggles(container,ctx,state,{actions=['owned','wanted','read
         const result=await ctx.api('/entries',{method:'POST',body:JSON.stringify({issue_id:ctx.issue.id,edition_key:edition.key,owned:true,read:false})});
         if(action==='owned')state.copyId=result.copy_id;
         ctx.sync(result.issue);
+        await resolveOtherWants(ctx,edition.key);
       }else if(action==='black_bag'){
         ctx.sync(await ctx.api(`/issues/${ctx.issue.id}/black-bag`,{method:'PATCH',body:JSON.stringify({edition_key:edition.key,black_bagged:!edition.black_bagged})}));
       }else if(action==='wanted'){

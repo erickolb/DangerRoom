@@ -44,6 +44,7 @@ const staticFiles = new Map([
   ['/metron.svg', ['metron.svg', 'image/svg+xml']],
   ['/boxes.png', ['boxes.png', 'image/png']], ['/star.png', ['star.png', 'image/png']],
   ['/actions.js', ['actions.js','text/javascript; charset=utf-8']],
+  ['/wanted-variants.js', ['wanted-variants.js','text/javascript; charset=utf-8']],
   ['/', ['index.html', 'text/html; charset=utf-8']], ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/styles.css', ['styles.css', 'text/css; charset=utf-8']], ['/releases.js', ['releases.js', 'text/javascript; charset=utf-8']],
   ['/shopping-list.png', ['shopping-list.png', 'image/png']],

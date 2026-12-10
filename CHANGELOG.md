@@ -1,5 +1,11 @@
 # Changelog
 
+## DangerRoom 1.3.7 · 2026-12-10
+
+- After successfully adding a comic to the collection, prompt whether to keep or remove other wish-listed covers of the same issue. Identify the covers in the prompt; keeping or dismissing leaves them wanted. Adding the exact wanted cover still removes that cover automatically.
+- Applies to the shared web and Hardlight interface, including adding another copy. Resolve the variant Want List TODO.
+- Server/web-only incremental update; Android Hardlight remains 1.3.2 and iOS remains 1.3.1. No migration or special deployment steps; follow the [container update guide](docs/updating.md).
+
 ## DangerRoom 1.3.6 · 2026-12-05
 
 - Exclude unowned local-only read/rated comics from review synchronization differences and the DangerRoom-to-Metron denominator. Its percentage now measures only owned read/rated comics eligible to export.
