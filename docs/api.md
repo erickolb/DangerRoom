@@ -115,6 +115,8 @@ A report includes `id`, `checked_at`, `local_count`, `metron_count`, `shared`, `
 `metron_integration_settings` stores the feature switches and a one-way credential fingerprint; it does not store raw credentials. `metron_events` stores kind, issue ID, event payload, fingerprint, timestamp, delivery status, and a sanitized error. Event insertion participates in the local mutation transaction. Pending inventory/review events survive restart; interrupted scrobbles become uncertain instead of being resent. A credential change resets the switches and cancels old pending deliveries.
 
 
+Journal events are queued only for issues with an owned copy when the entry is saved. Delivery checks ownership again immediately before sending the scrobble and cancels queued events for unowned issues. The journal entry stays in DangerRoom.
+
 ### Metron request pacing (server 1.3.3)
 
 All provider reads and writes use the same serialized queue and honor the full persisted `next_request` deadline. Burst and sustained remaining/reset response headers proactively increase spacing; explicit HTTP 429 responses increase the persisted minimum `request_interval`. `Retry-After` (seconds or HTTP date), exhausted burst/daily reset headers, and the next-request deadline all constrain the next attempt.

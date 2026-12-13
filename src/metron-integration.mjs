@@ -64,9 +64,9 @@ export class MetronIntegration {
       }
     }
   }
-  requireReviewOwnership(id){
+  requireExportOwnership(id,activity='Rating'){
     if(this.repo.issueStatus(id).owned)return;
-    const error=new AppError(409,'Rating export skipped: this comic is not in My Collection.');
+    const error=new AppError(409,`${activity} export skipped: this comic is not in My Collection.`);
     error.ownershipRequired=true;throw error;
   }
   async add(id,{retry=true,beforeRequest}={}){
@@ -81,11 +81,14 @@ export class MetronIntegration {
       const data=JSON.parse(row.payload);
       if(row.kind==='inventory')await this.add(row.issue_id,{retry:false});
       if(row.kind==='reviews'){
-        const beforeRequest=()=>this.requireReviewOwnership(row.issue_id);beforeRequest();
+        const beforeRequest=()=>this.requireExportOwnership(row.issue_id);beforeRequest();
         const item=await this.add(row.issue_id,{retry:false,beforeRequest});
         await this.metron.request(`collection/${item.id}/`,{method:'PATCH',body:{rating:metronRating(data.rating)},beforeRequest});
       }
-      if(row.kind==='journal')await this.metron.request('collection/scrobble/',{method:'POST',body:{issue_id:row.issue_id,date_read:`${data.date}T12:00:00Z`}});
+      if(row.kind==='journal'){
+        const beforeRequest=()=>this.requireExportOwnership(row.issue_id,'Reading journal');beforeRequest();
+        await this.metron.request('collection/scrobble/',{method:'POST',body:{issue_id:row.issue_id,date_read:`${data.date}T12:00:00Z`},beforeRequest});
+      }
       this.db.prepare("UPDATE metron_events SET status='sent',error=NULL WHERE id=?").run(row.id);
     }catch(error){
       if(error.ownershipRequired){
@@ -104,7 +107,7 @@ export class MetronIntegration {
     id=positiveId(id,'Event');
     const row=this.db.prepare("SELECT * FROM metron_events WHERE id=? AND account=? AND status='failed'").get(id,this.account);
     if(!row||row.kind==='journal'||!this.settings[row.kind])throw new AppError(409,'Only failed inventory and review events with integration enabled can be retried.');
-    if(row.kind==='reviews')this.requireReviewOwnership(row.issue_id);
+    if(row.kind==='reviews')this.requireExportOwnership(row.issue_id);
     if(row.kind==='reviews'&&this.repo.issue(row.issue_id)?.user_rating!==JSON.parse(row.payload).rating)throw new AppError(409,'This rating has changed in DangerRoom. Submit the current rating instead of retrying an older one.');
     this.db.prepare("UPDATE metron_events SET status='pending',error=NULL WHERE id=?").run(id);return this.state();
   }
@@ -213,7 +216,7 @@ export class MetronIntegration {
           const latest=this.repo.issue(row.issue_id);
           if(Boolean(latest?.read)!==row.local.read||(latest?.user_rating??null)!==row.local.rating)throw new AppError(409,'DangerRoom review changed during synchronization; run a fresh check.');
           if(row.direction==='to-metron'){
-            const beforeRequest=()=>this.requireReviewOwnership(row.issue_id);beforeRequest();
+            const beforeRequest=()=>this.requireExportOwnership(row.issue_id);beforeRequest();
             remote=remote||await this.add(row.issue_id,{beforeRequest});
             const rv=this.reviewValue(remote);
             if(!lv.read&&rv.read)throw new AppError(409,'Metron cannot be marked unread through its API.');

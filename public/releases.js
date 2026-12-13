@@ -1,5 +1,8 @@
 // Newest first; source for the app version and visible changelog.
 export const releases = [{
+  version: '1.3.8', date: '2026-12-13', title: 'Keep unowned reading journal entries local',
+  changes: ['Sync reading journal entries to Metron only for comics in My Collection. Pending entries are skipped if the issue is unowned when delivery runs. Local reading history is preserved.'],
+}, {
   version: '1.3.7', date: '2026-12-10', title: 'Choose whether to keep wanted variants',
   changes: ['After adding a comic, choose whether to keep or remove other covers of the same issue from the Want List. Dismissing the prompt keeps them. The newly owned cover retains its existing automatic Want List removal.', 'Shared web and Hardlight interface update. Android Hardlight remains 1.3.2; iOS remains 1.3.1. No migration or special update steps.'],
 }, {

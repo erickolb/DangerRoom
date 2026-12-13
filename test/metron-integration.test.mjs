@@ -371,6 +371,28 @@ test('ratings outside My Collection stay local and do not enqueue automatic revi
   assert.equal(h.items.get(1).rating,4);assert.equal(h.repo.issue(1).user_rating,4.5);
 });
 
+test('unowned journal entries stay local across the save and reading routes',async t=>{
+  const h=await harness(t);h.integration.update({reviews:true,journal:true});
+  assert.equal((await h.add(1,{owned:false,rating:4.5,log_date:'2026-11-01'})).status,201);
+  assert.equal((await h.request('/api/issues/1/read','PATCH',{read:true,edition_key:'standard',log_date:'2026-11-02'})).status,200);
+  assert.equal((await h.request('/api/issues/1/reading-log','POST',{edition_key:'standard',log_date:'2026-11-03'})).status,201);
+  assert.equal(h.repo.issueLog(1).length,3);
+  assert.deepEqual(h.integration.state().events,[]);
+  await h.drain();
+  assert.equal(h.items.has(1),false);
+});
+
+test('queued journal entries are cancelled if ownership is lost before the paced request',async t=>{
+  let now=Date.now(),h,removeDuringWait=false;
+  h=await harness(t,{metronOptions:{now:()=>now,sleep:async ms=>{now+=ms;if(removeDuringWait){removeDuringWait=false;h.repo.removeCopy(h.repo.issue(1).copies[0].id);}}}});
+  h.integration.update({journal:true});await h.add(1,{log_date:'2026-11-01'});
+  h.repo.statePut('next_request',now+1000);removeDuringWait=true;await h.integration.pump();
+  assert.equal(h.integration.state().events[0].status,'cancelled');
+  assert.match(h.integration.state().events[0].error,/Reading journal.*My Collection/);
+  assert.equal(h.repo.issueLog(1).length,1);
+  assert.equal(h.calls.filter(c=>c.path==='collection/scrobble/').length,0);
+});
+
 test('queued ratings are cancelled if the last owned copy is removed before delivery',async t=>{
   const h=await harness(t);h.integration.update({reviews:true});await h.add(1,{rating:4});
   h.repo.removeCopy(h.repo.issue(1).copies[0].id);await h.integration.pump();

@@ -1,5 +1,10 @@
 # Changelog
 
+## DangerRoom 1.3.8 · 2026-12-13
+
+- Keep reading journal entries for unowned comics local. Verify ownership before adding a journal event to the sync queue and again immediately before the Metron request. This prevents Metron from creating collection items through journal sync for unowned comics. Fixes [#7](https://github.com/erickolb/DangerRoom/issues/7).
+- Existing Metron entries require separate cleanup. This server update requires no migration or special deployment steps. [Container update guide](docs/updating.md)
+
 ## DangerRoom 1.3.7 · 2026-12-10
 
 - After successfully adding a comic to the collection, prompt whether to keep or remove other wish-listed covers of the same issue. Identify the covers in the prompt; keeping or dismissing leaves them wanted. Adding the exact wanted cover still removes that cover automatically.
