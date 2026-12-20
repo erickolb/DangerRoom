@@ -1,6 +1,6 @@
 # TODO
 
-- [ ] Scheduled calculation of subscription releases and covers to improve performance.
+- [ ] Improve Subscription page performance by precomputing subscription releases and covers on a daily schedule and caching the results.
 - [x] When adding a comic to the collection while a different variant is on the wish list, prompt the user whether to keep or remove the wish-listed variant.
 - [x] Persist sort type setting on My Collection page.
 - [x] Reading journal post to social media — monthly image exports, per-image alt text, and native sharing; see [sharing guide](docs/reading-journal-sharing.md).
