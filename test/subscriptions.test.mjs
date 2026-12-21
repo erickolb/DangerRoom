@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {once} from 'node:events';
 import {openDatabase,Repository} from '../src/database.mjs';
 import {createApp} from '../src/server.mjs';
+import {SubscriptionCache} from '../src/subscription-cache.mjs';
 import {subscriptionWeek,subscriptionIssues,subscriptionThumbnail} from '../public/subscription-dates.js';
 
 test('Sunday–Saturday boundaries include Sunday and Saturday, across months and leap years',()=>{
@@ -46,6 +47,36 @@ test('series subscription is independent, persistent, and prefers first wanted t
   assert.equal(repo.issue(5).copies.length,1);assert.equal(repo.wantList().length,3);
 });
 
+test('subscription snapshot refresh is single-flight, persistent, and preserves last good data on failure',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'dangerroom-subs-cache-'));
+  const db=openDatabase(dir),repo=new Repository(db);
+  t.after(async()=>{db.close();await rm(dir,{recursive:true,force:true});});
+  const series={id:8,name:'Heroes'},row={id:5,series,store_date:'2026-12-23',image:null};
+  repo.subscribe(series);
+  let resolvePage,calls=0,fail=false;
+  const metron={subscriptionPage(id,page,options){
+    assert.equal(options.fresh,true);calls++;
+    if(fail)throw Error('Provider unavailable');
+    return new Promise(resolve=>{resolvePage=resolve;});
+  }};
+  const cache=new SubscriptionCache(repo,metron);
+  assert.equal(cache.data().running,true);
+  assert.equal(cache.refresh().running,true);
+  assert.equal(calls,1);
+  resolvePage({results:[row],next:false});await cache.job;
+  const data=cache.data();assert.equal(data.running,false);
+  assert.equal(data.catalogs[8][0].edition.key,'standard');
+  assert.equal(new SubscriptionCache(repo,metron).data().catalogs[8][0].id,5);
+  assert.equal(calls,1,'reading a snapshot needs no provider request');
+  fail=true;cache.refresh();await cache.job;
+  assert.equal(cache.status().error,'Provider unavailable');
+  assert.equal(cache.data().updated_at,data.updated_at);
+  assert.deepEqual(cache.data().catalogs,data.catalogs);
+  assert.equal(cache.scheduledDay(new Date('2026-12-21T07:59:00Z')),'2026-12-20');
+  assert.equal(cache.scheduledDay(new Date('2026-12-21T08:00:00Z')),'2026-12-21');
+  assert.equal(cache.scheduledDay(new Date('2026-07-21T07:00:00Z')),'2026-07-21');
+});
+
 test('subscription API decorates search and paginated releases without importing inventory; invalid status fails',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'dangerroom-subs-api-')),calls=[];
   const series={id:8,name:'Heroes',volume:1,year_began:2026};
@@ -82,6 +113,13 @@ test('subscription API decorates search and paginated releases without importing
   await fetch(base+'/subscriptions/8/issues?view=missing&today=2026-11-25');
   assert.equal(calls.at(-1).searchParams.get('store_date_range_before'),'2026-11-21');
   assert.equal((await fetch(base+'/subscriptions/8/issues?view=week&today=2026-02-30')).status,400);
+  const trigger=await fetch(mobileBase+'/subscriptions/refresh',{method:'POST',headers});
+  assert.equal(trigger.status,202);await app.subscriptionCache.job;
+  const snapshot=await (await fetch(base+'/subscriptions/snapshot')).json();
+  assert.equal(snapshot.running,false);assert.equal(snapshot.catalogs[8][0].id,5);
+  const cachedCalls=calls.length;
+  await fetch(base+'/subscriptions/snapshot');
+  assert.equal(calls.length,cachedCalls);
   app.repo.statePut('blocked_until',Date.now()+60000);
   assert.equal((await fetch(base+'/subscriptions/8/issues?page=3')).status,429);
   assert.equal((await put({subscribed:false})).status,200,'unsubscribe remains available at quota exhaustion');

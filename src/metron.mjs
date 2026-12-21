@@ -203,7 +203,7 @@ export class Metron {
     return {series_id:id,series_type:seriesType(series.series_type),quota_exhausted:this.repo.stateGet('blocked_until')>this.now()};
   }
 
-  async subscriptionPage(id, page=1, {view='list',today}={}) {
+  async subscriptionPage(id, page=1, {view='list',today,fresh=false}={}) {
     id=positiveId(id,'Series');page=positiveId(page,'Page');
     if(page>10000)throw new AppError(400,'Invalid results page.');
     if(!['week','upcoming','missing','list'].includes(view))throw new AppError(400,'Choose a subscription view.');
@@ -214,7 +214,7 @@ export class Metron {
       if(view==='upcoming')filters.set('store_date_range_after',new Date(Date.parse(week.end+'T12:00:00Z')+86400000).toISOString().slice(0,10));
       if(view==='missing')filters.set('store_date_range_before',new Date(Date.parse(week.start+'T12:00:00Z')-86400000).toISOString().slice(0,10));
     }
-    const data=await this.get(`issue/?${filters}`,6*60*60*1000);
+    const data=await this.get(`issue/?${filters}`,6*60*60*1000,fresh);
     if(!Array.isArray(data.results)||data.results.some(r=>r.series?.id!==id))throw new AppError(502,'Metron returned unexpected series issues.');
     return {page,next:Boolean(data.next),results:data.results.map(r=>({
       id:positiveId(r.id),series:r.series,number:String(r.number),display_name:r.issue||`${r.series.name} #${r.number}`,

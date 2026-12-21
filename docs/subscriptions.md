@@ -13,7 +13,9 @@ Date views show one card per issue. If you want a variant, the earliest-added wa
 
 Issues without a store date are excluded from date views. Collection and Want List actions do not change subscriptions. Subscribing does not add issues to either list.
 
-Results load progressively from Metron, using cached pages for six hours. Date views request only their relevant date range. If a provider request fails or reaches its quota, loaded results remain usable, including unsubscribe controls. Loading stops without automatic retries. Reopen the view to try again; completed pages can be reused.
+Release dates, preferred cover selections, and collection status are cached in a persistent snapshot that refreshes daily at 3 AM Eastern time. The views filter that snapshot using your local date. Subscriptions display the last complete results while a refresh is running. Newly followed series receive release data after a refresh completes.
+
+Select **Refresh subscription data** at the bottom of the page to start an immediate background refresh. The link is disabled while the job runs and the page updates automatically when it completes. If Metron is unavailable or its quota is exhausted, the previous snapshot remains available; retry the refresh once Metron is available. The server timezone for the daily refresh can be configured with `SUBSCRIPTION_REFRESH_TZ` (default `America/New_York`).
 
 ## Client availability
 

@@ -1,5 +1,8 @@
 // Newest first; source for the app version and visible changelog.
 export const releases = [{
+  version: '1.3.9', date: '2026-12-21', title: 'Faster subscription views',
+  changes: ['Refresh subscription release and preferred cover data daily at 3 AM Eastern time. Serve the last complete snapshot immediately, with an optional background refresh from the Subscriptions page.', 'Server-only incremental update. Existing Hardlight clients receive the shared page update. The cache is created automatically.'],
+}, {
   version: '1.3.8', date: '2026-12-13', title: 'Keep unowned reading journal entries local',
   changes: ['Sync reading journal entries to Metron only for comics in My Collection. Pending entries are skipped if the issue is unowned when delivery runs. Local reading history is preserved.'],
 }, {

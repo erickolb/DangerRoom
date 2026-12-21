@@ -50,6 +50,7 @@ export function openDatabase(directory) {
     CREATE TABLE IF NOT EXISTS black_bags (issue_id INTEGER NOT NULL, edition_key TEXT NOT NULL,
       PRIMARY KEY(issue_id,edition_key), FOREIGN KEY(issue_id,edition_key) REFERENCES editions(issue_id,key));
     CREATE TABLE IF NOT EXISTS subscriptions (series_id INTEGER PRIMARY KEY, metadata TEXT NOT NULL, subscribed_at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS subscription_snapshot (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL);
     DROP TABLE IF EXISTS scan_captures;
     DELETE FROM cache WHERE key LIKE 'issue/?cover_hash=%';
     CREATE TABLE IF NOT EXISTS metron_integration_settings (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL);
@@ -72,6 +73,13 @@ export class Repository {
     this.db.prepare('INSERT OR IGNORE INTO subscriptions VALUES (?,?,?)').run(series.id,JSON.stringify(metadata),new Date().toISOString());
   }
   unsubscribe(id) { this.db.prepare('DELETE FROM subscriptions WHERE series_id=?').run(id); }
+  subscriptionSnapshot() {
+    const row=this.db.prepare('SELECT payload FROM subscription_snapshot WHERE id=1').get();
+    return row?JSON.parse(row.payload):null;
+  }
+  saveSubscriptionSnapshot(snapshot) {
+    this.db.prepare('INSERT OR REPLACE INTO subscription_snapshot VALUES (1,?)').run(JSON.stringify(snapshot));
+  }
   subscriptionCover(id, { collected=false }={}) {
     const wanted=this.db.prepare("SELECT * FROM wants WHERE issue_id=? AND edition_key!='standard' ORDER BY added_at, rowid LIMIT 1").get(id);
     if(wanted){const value=JSON.parse(wanted.metadata);return {...value.edition,cover_file:wanted.cover_file};}

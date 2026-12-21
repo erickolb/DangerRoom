@@ -1,5 +1,11 @@
 # Changelog
 
+## DangerRoom 1.3.9 - 2026-12-21
+
+- Precompute subscribed series releases, gap data, and preferred covers daily at 3 AM Eastern time. Persist the last complete snapshot and populate the page without live Metron requests.
+- Use Refresh subscription data at the bottom of the page to regenerate in the background. Previous results remain available while the job runs or if it fails.
+- Server-only incremental update; the cache table is created automatically. Existing Android and iOS builds are compatible. Follow the [container update guide](docs/updating.md).
+
 ## DangerRoom 1.3.8 · 2026-12-13
 
 - Keep reading journal entries for unowned comics local. Verify ownership before adding a journal event to the sync queue and again immediately before the Metron request. This prevents Metron from creating collection items through journal sync for unowned comics. Fixes [#7](https://github.com/erickolb/DangerRoom/issues/7).

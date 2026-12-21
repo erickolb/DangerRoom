@@ -161,3 +161,5 @@ header .header-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));ga
 @media(prefers-reduced-motion:reduce){.sync-working{background-image:url('/cover-loading.png')}}
 
 .review-sync-row{padding:12px 0;border-bottom:1px solid #61303e}.review-sync-row:last-child{border-bottom:0}.review-sync-row small{display:block;margin-top:6px;font-size:.82rem;line-height:1.6;color:#d4b9c1}.sync-items .review-direction{display:flex;flex-direction:column;align-items:stretch;max-width:440px;margin:10px 0 0 30px;gap:6px}.review-direction select{max-width:100%}
+
+.subscription-refresh{margin:24px 0 0;text-align:center}.subscription-refresh-link{background:none;border:0;color:inherit;text-decoration:underline;font-size:.85rem;padding:6px;opacity:.7}.subscription-refresh-link:disabled{opacity:.4;cursor:default}.subscription-refresh .sync-submit-status{justify-content:center;margin:10px auto;max-width:480px;text-align:left}

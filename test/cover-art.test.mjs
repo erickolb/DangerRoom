@@ -34,27 +34,24 @@ test('pending and paused cover states remain distinct from known missing artwork
   assert.match(coverArtwork('/image','<Cover>'),/alt="&lt;Cover&gt;"/);
 });
 
-test('subscription list waits for final pagination and pauses unknown covers on provider failure',async()=>{
+test('subscription page displays cached covers during an active background refresh',async()=>{
   const oldWindow=globalThis.window,oldDocument=globalThis.document;
-  globalThis.window={addEventListener(){}};
+  let cleanup;
+  globalThis.window={addEventListener(name,listener){cleanup=listener;}};
   globalThis.document={addEventListener(){},removeEventListener(){},querySelectorAll:()=>[]};
   try{
     const {subscriptionsPage}=await import('../public/subscriptions.js');
-    const target={innerHTML:'',querySelectorAll:()=>[]},status={textContent:''};
-    const app={innerHTML:'',querySelector:selector=>selector==='#subscription-results'?target:status};
-    const requests=[];
-    const api=async path=>path==='/subscriptions'?{items:[{id:1,name:'One'},{id:2,name:'Two'}]}:new Promise((resolve,reject)=>requests.push({resolve,reject}));
-    const task=subscriptionsPage(app,new URLSearchParams('view=list'),api,()=>true,()=>{},()=>{},()=> '');
-    const tick=()=>new Promise(resolve=>setImmediate(resolve));await tick();
-    assert.equal((target.innerHTML.match(/loading-cover/g)||[]).length,2);
-    requests.shift().resolve({results:[],next:'page2'});await tick();
-    assert.equal((target.innerHTML.match(/loading-cover/g)||[]).length,2);
-    requests.shift().resolve({results:[],next:null});await tick();
+    const target={innerHTML:'',querySelectorAll:()=>[]},status={textContent:''},link={},feedback={innerHTML:''};
+    const elements={'#subscription-results':target,'#subscription-status':status,'#subscription-refresh':link,'#subscription-refresh-status':feedback};
+    const app={innerHTML:'',querySelector:selector=>elements[selector]};
+    const calls=[];
+    const api=async path=>{calls.push(path);return {items:[{id:1,name:'One'},{id:2,name:'Two'}],catalogs:{1:[]},running:true,updated_at:'2026-12-21T08:00:00.000Z'};};
+    await subscriptionsPage(app,new URLSearchParams('view=list'),api,()=>true,()=>{},()=>{},()=> '');
+    assert.deepEqual(calls,['/subscriptions/snapshot']);
     assert.equal((target.innerHTML.match(/missing-cover/g)||[]).length,1);
     assert.equal((target.innerHTML.match(/loading-cover/g)||[]).length,1);
-    requests.shift().reject(Error('Quota exhausted'));await task;
-    assert.equal((target.innerHTML.match(/missing-cover/g)||[]).length,1);
-    assert.equal((target.innerHTML.match(/paused-cover/g)||[]).length,1);
-    assert.doesNotMatch(target.innerHTML,/loading-cover/);
-  }finally{globalThis.window=oldWindow;globalThis.document=oldDocument;}
+    assert.equal(link.disabled,true);
+    assert.match(feedback.innerHTML,/sync-working/);
+    assert.match(feedback.innerHTML,/background/);
+  }finally{cleanup?.();globalThis.window=oldWindow;globalThis.document=oldDocument;}
 });

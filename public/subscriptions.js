@@ -53,12 +53,41 @@ export async function subscriptionsPage(app,params,api,current,choose,onError,ac
     const src=edition?.cover_file?`/covers/${edition.cover_file}`:edition?.source_image||row?.image;
     return src?coverArtwork(src,row?comicTitleText(row,{year:true}):'Series cover'):coverPlaceholder(state);
   };
-  app.innerHTML=`<div class="section-heading"><div><p class="eyebrow">Your regular pulls</p><h2>Subscriptions</h2></div></div><nav class="tabs subscription-tabs" aria-label="Subscription views">${viewButtons.map(([key,label,title])=>`<a href="#/subscriptions?view=${key}" aria-label="${title}" title="${title}" ${view===key?'aria-current="page"':''}><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${viewIcons[key]}</svg><span>${label}</span></a>`).join('')}</nav><p class="muted">${view==='week'?`${format(week.start)} – ${format(week.end)}`:view==='upcoming'?`After ${format(week.end)}`:view==='missing'?`Before ${format(week.start)} · Issues outside your collection`:'Series you follow · Next release or most recent issue'}</p><p class="hint" id="subscription-status" role="status">Opening subscriptions…</p><div id="subscription-results"></div>`;
-  const data=await api('/subscriptions');if(!current())return;
-  app.querySelector('#subscription-status').textContent=data.items.length?'Loading releases…':'';
-  let series=data.items;const catalogs=new Map(series.map(s=>[s.id,new Map()]));
-  const completed=new Set();
-  let phase=series.length?'loading':'complete';
+  app.innerHTML=`<div class="section-heading"><div><p class="eyebrow">Your regular pulls</p><h2>Subscriptions</h2></div></div><nav class="tabs subscription-tabs" aria-label="Subscription views">${viewButtons.map(([key,label,title])=>`<a href="#/subscriptions?view=${key}" aria-label="${title}" title="${title}" ${view===key?'aria-current="page"':''}><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${viewIcons[key]}</svg><span>${label}</span></a>`).join('')}</nav><p class="muted">${view==='week'?`${format(week.start)} – ${format(week.end)}`:view==='upcoming'?`After ${format(week.end)}`:view==='missing'?`Before ${format(week.start)} · Issues outside your collection`:'Series you follow · Next release or most recent issue'}</p><p class="hint" id="subscription-status" role="status">Opening subscriptions…</p><div id="subscription-results"></div><div class="subscription-refresh"><button type="button" class="subscription-refresh-link" id="subscription-refresh">Refresh subscription data</button><div id="subscription-refresh-status" class="sync-submit-status" role="status" aria-live="polite"></div></div>`;
+  let series=[],catalogs=new Map(),completed=new Set(),phase='loading';
+  const refreshLink=app.querySelector('#subscription-refresh');
+  const refreshStatus=app.querySelector('#subscription-refresh-status');
+  let updatedAt=null, running=false, timer;
+  function showStatus(state){
+    running=state.running;
+    refreshLink.disabled=running;
+    refreshStatus.innerHTML=running?'<span class="sync-working" aria-hidden="true"></span><span>Refreshing subscription data in the background. This may take several minutes.</span>':state.error?`<span>${esc(state.error)} Previous results remain available. Try refreshing again.</span>`:'';
+  }
+  async function load(){
+    const data=await api('/subscriptions/snapshot');if(!current())return;
+    series=data.items;
+    catalogs=new Map(series.map(s=>[s.id,new Map((data.catalogs[s.id]||[]).map(row=>[row.id,row]))]));
+    completed=new Set(series.filter(s=>Object.hasOwn(data.catalogs,s.id)).map(s=>s.id));
+    phase=data.running?'loading':data.error?'stopped':'complete';
+    updatedAt=data.updated_at;
+    app.querySelector('#subscription-status').textContent=series.length&&completed.size<series.length?(data.running?'Preparing release data...': 'Release data is unavailable for some subscribed series.') : '';
+    showStatus(data);render();
+  }
+  async function poll(){
+    if(!current())return;
+    try{
+      const state=await api('/subscriptions/refresh');if(!current())return;
+      if(state.updated_at!==updatedAt||running&&!state.running)await load();
+      else showStatus(state);
+    }catch(error){if(current())onError(error.message);}
+    finally{if(current())timer=setTimeout(poll,5000);}
+  }
+  refreshLink.onclick=async()=>{
+    if(running)return;
+    showStatus({running:true});
+    try{const state=await api('/subscriptions/refresh',{method:'POST'});if(current())showStatus(state);}
+    catch(error){if(current())showStatus({running:false,error:error.message});}
+  };
   function render(){
     if(!current())return;
     const target=app.querySelector('#subscription-results');
@@ -71,7 +100,7 @@ export async function subscriptionsPage(app,params,api,current,choose,onError,ac
       }).join('')}</ul>`;
     }else{
       const visible=subscriptionIssues(rows,view,today);
-      target.innerHTML=visible.length?`<p class="muted">${visible.length} issue${visible.length===1?'':'s'}${phase==='loading'?' loaded':''}</p><div class="shelf">${visible.map(row=>`<article class="comic-card" data-subscription-issue="${row.id}"><a class="comic-link" href="#/issues/${row.id}" data-open-subscription="${row.id}">${artwork(row,row.edition)}<div class="card-info"><p class="eyebrow">${esc(row.series.year_began||'')} · Volume ${esc(row.series.volume??'—')}</p><h3>${comicTitle(row)}</h3><p class="muted">${esc(row.edition.name)}</p><p class="muted">In stores ${esc(format(row.store_date))}</p></div></a><div class="comic-actions card-toggles" data-subscription-actions="${row.id}">${actionButton('owned',row.owned)}${actionButton('wanted',row.wanted)}${actionButton('read',row.read)}${subscriptionButton(row.series,true)}</div></article>`).join('')}</div>`:`<div class="empty-state"><h3>${phase==='loading'?'Looking for releases…':phase==='stopped'?'No matching issues loaded.':'No matching issues.'}</h3><p>${phase==='complete'?'Comics without a store release date are not included in these views.':'Loaded results will appear here as they become available.'}</p></div>`;
+      target.innerHTML=visible.length?`<p class="muted">${visible.length} issue${visible.length===1?'':'s'}</p><div class="shelf">${visible.map(row=>`<article class="comic-card" data-subscription-issue="${row.id}"><a class="comic-link" href="#/issues/${row.id}" data-open-subscription="${row.id}">${artwork(row,row.edition)}<div class="card-info"><p class="eyebrow">${esc(row.series.year_began||'')} · Volume ${esc(row.series.volume??'—')}</p><h3>${comicTitle(row)}</h3><p class="muted">${esc(row.edition.name)}</p><p class="muted">In stores ${esc(format(row.store_date))}</p></div></a><div class="comic-actions card-toggles" data-subscription-actions="${row.id}">${actionButton('owned',row.owned)}${actionButton('wanted',row.wanted)}${actionButton('read',row.read)}${subscriptionButton(row.series,true)}</div></article>`).join('')}</div>`:`<div class="empty-state"><h3>${phase==='loading'&&completed.size<series.length?'Preparing releases…':phase==='stopped'?'No matching issues loaded.':'No matching issues.'}</h3><p>${completed.size===series.length?'Comics without a store release date are not included in these views.':'Results will appear when the refresh completes.'}</p></div>`;
       target.querySelectorAll('[data-open-subscription]').forEach(link=>link.onclick=event=>{
         event.preventDefault();const row=rows.find(r=>r.id===Number(link.dataset.openSubscription));choose(row.id,null,row.edition.key);
       });
@@ -87,20 +116,7 @@ export async function subscriptionsPage(app,params,api,current,choose,onError,ac
     if(!event.detail.subscribed){series=series.filter(s=>s.id!==event.detail.series_id);render();}
   };
   document.addEventListener('subscriptionchange',change);
-  window.addEventListener('hashchange',()=>document.removeEventListener('subscriptionchange',change),{once:true});render();
-  try{
-    // Show each completed page before asking for another; stop at the first error/quota pause.
-    for(const s of [...series]){
-      for(let page=1;page<=10000;page++){
-        if(!current())return;
-        if(!series.some(row=>row.id===s.id))break;
-        const result=await api(`/subscriptions/${s.id}/issues?${new URLSearchParams({page:String(page),view,today})}`);if(!current())return;
-        for(const row of result.results)catalogs.get(s.id).set(row.id,row);
-        if(!result.next)completed.add(s.id);
-        render();if(!result.next)break;
-        if(page===10000)throw Error('More results are available than can be loaded. Narrow your subscriptions and try again.');
-      }
-    }
-    phase='complete';app.querySelector('#subscription-status').textContent='';render();
-  }catch(error){if(current()){phase='stopped';app.querySelector('#subscription-status').textContent=`${error.message} Loaded results remain available. Reopen this view to try again.`;render();}}
+  window.addEventListener('hashchange',()=>{document.removeEventListener('subscriptionchange',change);clearTimeout(timer);},{once:true});
+  await load();
+  if(current())timer=setTimeout(poll,5000);
 }

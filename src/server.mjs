@@ -11,6 +11,7 @@ import { AppError, positiveId } from './errors.mjs';
 import { releases } from '../public/releases.js';
 import { validateRating } from './ratings.mjs';
 import { Devices } from './devices.mjs';
+import { SubscriptionCache, subscriptionRelease } from './subscription-cache.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const staticFiles = new Map([
@@ -70,6 +71,7 @@ export function createApp(options = {}) {
   const metron = options.metron || new Metron(repo, { token: process.env.METRON_API_TOKEN, username: process.env.METRON_USERNAME, password: process.env.METRON_PASSWORD, ...options.metronOptions });
   const covers = options.covers || new Covers(dataDir, options.imageFetch, { db, ...options.coverOptions });
   const integration=new MetronIntegration(repo,metron,covers,options.integrationOptions);
+  const subscriptionCache=new SubscriptionCache(repo,metron,options.subscriptionCacheOptions);
   const hosts = new Set(['127.0.0.1', 'localhost', '[::1]', ...(process.env.ALLOWED_HOSTS || '').split(',').map(h => h.trim()).filter(Boolean)]);
   const server = createServer(async (req, res) => {
     const send = (status, value) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(value)); };
@@ -119,6 +121,9 @@ export function createApp(options = {}) {
         return send(200,result);
       }
       if(req.method==='GET'&&url.pathname==='/api/subscriptions')return send(200,{items:repo.subscriptions()});
+      if(req.method==='GET'&&url.pathname==='/api/subscriptions/snapshot')return send(200,subscriptionCache.data());
+      if(req.method==='GET'&&url.pathname==='/api/subscriptions/refresh')return send(200,subscriptionCache.status());
+      if(req.method==='POST'&&url.pathname==='/api/subscriptions/refresh')return send(202,subscriptionCache.refresh());
       const subscriptionMatch=url.pathname.match(/^\/api\/subscriptions\/(\d+)(\/issues)?$/);
       if(subscriptionMatch){
         const id=positiveId(subscriptionMatch[1],'Series');
@@ -135,12 +140,7 @@ export function createApp(options = {}) {
         if(req.method==='GET'&&subscriptionMatch[2]){
           if(!repo.isSubscribed(id))throw new AppError(404,'This series is not subscribed.');
           const data=await metron.subscriptionPage(id,url.searchParams.get('page')||1,{view:url.searchParams.get('view')||'list',today:url.searchParams.get('today')});
-          data.results=data.results.map(row=>{
-            const standard={key:'standard',name:'Standard cover',source_image:row.image};
-            return {...row,...repo.issueStatus(row.id),subscribed:true,
-              edition:repo.subscriptionCover(row.id)||standard,
-              thumbnail_edition:repo.subscriptionCover(row.id,{collected:true})||standard};
-          });
+          data.results=data.results.map(row=>subscriptionRelease(repo,row));
           return send(200,data);
         }
       }
@@ -259,9 +259,9 @@ export function createApp(options = {}) {
     }
   });
   server.requestTimeout = 60000;
-  server.on('listening',()=>integration.start());
-  server.on('close', () => {metron.close?.();void integration.close().then(()=>db.close());});
-  return { server, repo, metron, covers, devices, integration };
+  server.on('listening',()=>{integration.start();if(options.scheduleSubscriptionRefresh!==false)subscriptionCache.start();});
+  server.on('close', () => {metron.close?.();void Promise.all([integration.close(),subscriptionCache.close()]).then(()=>db.close());});
+  return { server, repo, metron, covers, devices, integration, subscriptionCache };
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { server, integration } = createApp();
